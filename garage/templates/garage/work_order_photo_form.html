@@ -1,0 +1,38 @@
+
+<!DOCTYPE html>
+<html lang="el">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Μεταφόρτωση φωτογραφίας</title>
+</head>
+<body>
+
+    {% include "garage/navbar.html" %}
+
+    <h2>Μεταφόρτωση φωτογραφίας</h2>
+
+    <p>
+        Δελτίο εργασίας: #{{ work_order.work_order_id }}
+    </p>
+
+    <form method="POST" enctype="multipart/form-data">
+        {% csrf_token %}
+
+        {{ form.as_p }}
+
+        <button type="submit">Αποθήκευση φωτογραφίας</button>
+    </form>
+
+    <p>
+        <a href="{% url 'view_work_order' work_order.work_order_id %}">
+            Επιστροφή στο δελτίο εργασίας
+        </a>
+    </p>
+
+    <p>
+        <a href="{% url 'home' %}">Επιστροφή στην αρχική</a>
+    </p>
+
+</body>
+</html>

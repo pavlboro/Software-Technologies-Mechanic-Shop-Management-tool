@@ -3,25 +3,38 @@
 <html lang="el">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Νέα εντολή εργασίας</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Νέο δελτίο εργασίας</title>
 </head>
 <body>
 
-    {% include "garage/navbar.html" %}
+{% include "garage/navbar.html" %}
 
-    <h1>Νέα εντολή εργασίας</h1>
+<h1>Δημιουργία νέου δελτίου εργασίας</h1>
 
-    <form method="post">
-        {% csrf_token %}
-        {{ form.as_p }}
+<form method="POST" enctype="multipart/form-data">
+    {% csrf_token %}
 
-        <button type="submit">Δημιουργία εντολής</button>
-    </form>
+    <h2>Στοιχεία δελτίου</h2>
+
+    {{ form.as_p }}
+
+    <hr>
+
+    <h2>Φωτογραφία παραλαβής (προαιρετικά)</h2>
 
     <p>
-        <a href="{% url 'home' %}">Επιστροφή στην αρχική</a>
+        Μπορείς προαιρετικά να ανεβάσεις μία φωτογραφία κατά την παραλαβή του οχήματος.
     </p>
+
+    {{ photo_form.as_p }}
+
+    <button type="submit">Δημιουργία δελτίου</button>
+</form>
+
+<p>
+    <a href="{% url 'home' %}">Επιστροφή στην αρχική</a>
+</p>
 
 </body>
 </html>

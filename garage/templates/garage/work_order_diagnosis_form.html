@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="el">
 <head>
@@ -37,6 +36,12 @@
             <li>
                 {{ task.task_description }}
                 — {{ task.get_status_display|default:task.status }}
+                — Εκτιμώμενες ώρες:
+                {% if task.estimated_hours != None %}
+                    {{ task.estimated_hours }}
+                {% else %}
+                    Δεν έχουν οριστεί
+                {% endif %}
             </li>
         {% endfor %}
     </ul>

@@ -37,6 +37,16 @@
         <button type="button">Νέο όχημα</button>
     </a>
 </p>
+
+<hr>
+
+<h2>Ανταλλακτικά</h2>
+
+<p>
+    <a href="{% url 'import_parts_csv' %}">
+        <button type="button">Εισαγωγή ανταλλακτικών από CSV</button>
+    </a>
+</p>
 {% endif %}
 
 {% if user.role == "OWNER" %}

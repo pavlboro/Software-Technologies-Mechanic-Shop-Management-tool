@@ -1,5 +1,4 @@
-﻿
-from django.db import models
+﻿from django.db import models
 from django.contrib.auth.models import (AbstractBaseUser,BaseUserManager,)
 from django.utils import timezone
 
@@ -333,6 +332,13 @@ class WorkOrderTasks(models.Model):
         default=0
     )
 
+    estimated_hours = models.DecimalField(
+        max_digits=6,
+        decimal_places=2,
+        null=True,
+        blank=True
+    )
+
     class Meta:
         managed = False
         db_table = 'work_order_tasks'
@@ -469,3 +475,33 @@ class WorkOrders(models.Model):
     class Meta:
         managed = False
         db_table = 'work_orders'
+
+class WorkshopSettings(models.Model):
+    settings_id = models.SmallIntegerField(primary_key=True)
+
+    hourly_rate = models.DecimalField(
+        max_digits=10,
+        decimal_places=2
+    )
+
+    vat_rate = models.DecimalField(
+        max_digits=5,
+        decimal_places=4
+    )
+
+    updated_by = models.ForeignKey(
+        'AppUsers',
+        models.SET_NULL,
+        db_column='updated_by',
+        null=True,
+        blank=True
+    )
+
+    updated_at = models.DateTimeField(
+        null=True,
+        blank=True
+    )
+
+    class Meta:
+        managed = False
+        db_table = 'workshop_settings'

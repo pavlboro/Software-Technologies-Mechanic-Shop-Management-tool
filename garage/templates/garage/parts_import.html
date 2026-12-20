@@ -1,0 +1,37 @@
+
+<!DOCTYPE html>
+<html lang="el">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Εισαγωγή ανταλλακτικών</title>
+</head>
+<body>
+
+    {% include "garage/navbar.html" %}
+
+    <h2>Εισαγωγή ανταλλακτικών από CSV</h2>
+
+    <p>
+        Το αρχείο πρέπει να περιέχει τις στήλες:
+        part_code, description, manufacturer, unit_price, is_active.
+    </p>
+
+    <p>
+        Το part_code είναι ο μοναδικός κωδικός (SKU) κάθε ανταλλακτικού.
+    </p>
+
+    <form method="POST" enctype="multipart/form-data">
+        {% csrf_token %}
+
+        {{ form.as_p }}
+
+        <button type="submit">Εισαγωγή CSV</button>
+    </form>
+
+    <p>
+        <a href="{% url 'home' %}">Επιστροφή στην αρχική</a>
+    </p>
+
+</body>
+</html>

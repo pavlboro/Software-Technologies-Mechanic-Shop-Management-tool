@@ -1,6 +1,7 @@
+
 from django import forms
-from .models import (WorkOrders,Customers,Vehicles,WorkOrderTasks,Parts,WorkOrderParts,AppUsers,LaborEntries,
-                     ServiceTemplates,ServiceTemplateTasks,ServiceTemplateParts)
+from .models import (WorkOrders,Customers,Vehicles,WorkOrderTasks,Parts,WorkOrderParts,AppUsers,
+    LaborEntries,ServiceTemplates,ServiceTemplateTasks,ServiceTemplateParts,WorkshopSettings,)
 from django.utils import timezone
 
 
@@ -15,6 +16,48 @@ ODOMETER_REASON_CHOICES = [
     ("Αλλαγή μονάδας μέτρησης", "Αλλαγή μονάδας μέτρησης"),
     ("OTHER", "Άλλο"),
 ]
+
+
+class WorkOrderPhotoForm(forms.Form):
+    photo = forms.ImageField(
+        label="Φωτογραφία",
+        required=True
+    )
+
+    photo_category = forms.ChoiceField(
+        label="Κατηγορία φωτογραφίας",
+        choices=[
+            ("INTAKE", "Παραλαβή"),
+            ("DAMAGE", "Βλάβη"),
+            ("REPAIR", "Επισκευή"),
+            ("OTHER", "Άλλο"),
+        ]
+    )
+
+    caption = forms.CharField(
+        label="Περιγραφή",
+        max_length=250,
+        required=False
+    )
+
+    def clean_photo(self):
+        photo = self.cleaned_data["photo"]
+
+        if photo.size > 10 * 1024 * 1024:
+            raise forms.ValidationError(
+                "Η φωτογραφία δεν μπορεί να ξεπερνά τα 10 MB."
+            )
+
+        if photo.content_type not in [
+            "image/jpeg",
+            "image/png",
+        ]:
+            raise forms.ValidationError(
+                "Επιτρέπονται μόνο αρχεία JPG και PNG."
+            )
+
+        return photo
+
 
 class MechanicForm(forms.ModelForm):
     password = forms.CharField(
@@ -45,6 +88,7 @@ class MechanicForm(forms.ModelForm):
             mechanic.save()
 
         return mechanic
+
 
 class ReceptionistForm(forms.ModelForm):
     password = forms.CharField(
@@ -154,7 +198,6 @@ class WorkOrderForm(forms.ModelForm):
             cleaned_data.get("odometer_reason_other") or ""
         ).strip()
 
-        # Αν επιλέχθηκε «Άλλο», απαιτείται περιγραφή.
         if odometer_reason == "OTHER":
             if not other_reason:
                 self.add_error(
@@ -165,8 +208,6 @@ class WorkOrderForm(forms.ModelForm):
                 odometer_reason = f"Άλλο: {other_reason}"
                 cleaned_data["odometer_reason"] = odometer_reason
 
-        # Έλεγχος έναντι της μεγαλύτερης προηγούμενης
-        # ένδειξης χιλιομέτρων του συγκεκριμένου οχήματος.
         if vehicle and odometer_km is not None:
             previous_order = (
                 WorkOrders.objects
@@ -191,12 +232,10 @@ class WorkOrderForm(forms.ModelForm):
                         f"Επίλεξε αιτιολογία.",
                     )
 
-        # Κενή αιτιολογία αποθηκεύεται ως NULL.
         if not (cleaned_data.get("odometer_reason") or "").strip():
             cleaned_data["odometer_reason"] = None
 
         return cleaned_data
-
 
 
 class CustomerForm(forms.ModelForm):
@@ -233,6 +272,7 @@ class CustomerForm(forms.ModelForm):
             raise forms.ValidationError("υπάρχει ήδη πελάτης με αυτό το email.")
 
         return email
+
     def clean_tax_number(self):
         tax_number = self.cleaned_data["tax_number"].strip()
 
@@ -246,7 +286,7 @@ class CustomerForm(forms.ModelForm):
             raise forms.ValidationError("Υπάρχει ήδη πελάτης με αυτόν τον ΑΦM.")
 
         return tax_number
-    
+
     def clean_phone(self):
         phone = self.cleaned_data["phone"].strip()
 
@@ -256,6 +296,7 @@ class CustomerForm(forms.ModelForm):
 
         return phone
 
+
 class VehicleForm(forms.ModelForm):
     customer = forms.ModelChoiceField(
         queryset=Customers.objects.all(),
@@ -264,18 +305,18 @@ class VehicleForm(forms.ModelForm):
     )
 
     fuel = forms.ChoiceField(
-    label="Καύσιμο",
-    choices=[
-        ("", "Επιλέξτε καύσιμο"),
-        ("PETROL", "Βενζίνη"),
-        ("DIESEL", "Πετρέλαιο (Diesel)"),
-        ("LPG", "Υγραέριο (LPG)"),
-        ("CNG", "Φυσικό αέριο (CNG)"),
-        ("HYBRID", "Υβριδικό"),
-        ("ELECTRIC", "Ηλεκτρικό"),
-        ("OTHER", "Άλλο"),
-    ],
-)
+        label="Καύσιμο",
+        choices=[
+            ("", "Επιλέξτε καύσιμο"),
+            ("PETROL", "Βενζίνη"),
+            ("DIESEL", "Πετρέλαιο (Diesel)"),
+            ("LPG", "Υγραέριο (LPG)"),
+            ("CNG", "Φυσικό αέριο (CNG)"),
+            ("HYBRID", "Υβριδικό"),
+            ("ELECTRIC", "Ηλεκτρικό"),
+            ("OTHER", "Άλλο"),
+        ],
+    )
 
     class Meta:
         model = Vehicles
@@ -353,6 +394,7 @@ class VehicleForm(forms.ModelForm):
 
         return engine_cc
 
+
 class WorkOrderDiagnosisForm(forms.ModelForm):
     class Meta:
         model = WorkOrders
@@ -363,6 +405,7 @@ class WorkOrderDiagnosisForm(forms.ModelForm):
         widgets = {
             "diagnosis": forms.Textarea(attrs={"rows": 4}),
         }
+
 
 class WorkOrderTaskForm(forms.ModelForm):
     mechanic = forms.ModelChoiceField(
@@ -447,9 +490,6 @@ class WorkOrderPartForm(forms.ModelForm):
 
     def validate_unique(self):
         exclude = self._get_validation_exclusions()
-
-        # Παρακάμπτουμε τον έλεγχο unique_together
-        # για να μπορεί η view να αυξήσει την υπάρχουσα ποσότητα.
         exclude.add("work_order_task")
 
         try:
@@ -488,6 +528,23 @@ class WorkOrderPartForm(forms.ModelForm):
         return cleaned_data
 
 
+class PartsImportForm(forms.Form):
+    file = forms.FileField(
+        label="Αρχείο CSV",
+        help_text="Επίλεξε ένα αρχείο CSV με τα ανταλλακτικά."
+    )
+
+    def clean_file(self):
+        uploaded_file = self.cleaned_data["file"]
+
+        if not uploaded_file.name.lower().endswith(".csv"):
+            raise forms.ValidationError(
+                "Επιτρέπονται μόνο αρχεία CSV."
+            )
+
+        return uploaded_file
+
+
 
 
 class LaborEntryForm(forms.ModelForm):
@@ -512,14 +569,17 @@ class LaborEntryForm(forms.ModelForm):
 
         widgets = {
             'description': forms.Textarea(attrs={'rows': 3}),
-            'hours': forms.NumberInput(attrs={'step': 'any', 'min': '0.01'}),
-            'hourly_rate': forms.NumberInput(attrs={'step': '0.01', 'min': '0'}),
+            'hours': forms.NumberInput(
+                attrs={'step': 'any', 'min': '0.01'}
+            ),
+            'hourly_rate': forms.NumberInput(
+                attrs={'step': '0.01', 'min': '0'}
+            ),
         }
 
     def __init__(self, *args, work_order=None, user=None, **kwargs):
         super().__init__(*args, **kwargs)
 
-        self.fields['hourly_rate'].required = True
         self.fields['hours'].required = True
         self.fields['mechanic'].required = True
         self.fields['description'].required = True
@@ -528,6 +588,16 @@ class LaborEntryForm(forms.ModelForm):
             role='MECHANIC',
             is_active=True
         )
+
+        if user and user.role == "OWNER":
+            self.fields['hourly_rate'].required = True
+            if work_order and work_order.hourly_rate_snapshot is not None:
+                self.fields['hourly_rate'].initial = (
+                    work_order.hourly_rate_snapshot
+                )
+
+        else:
+            self.fields.pop('hourly_rate')
 
         if work_order:
             tasks = WorkOrderTasks.objects.filter(
@@ -546,36 +616,9 @@ class LaborEntryForm(forms.ModelForm):
 
         if user and user.role == "MECHANIC":
             self.fields.pop('mechanic')
-            self.fields.pop('hourly_rate')
-
 
 
 class WorkOrderCompletionForm(forms.ModelForm):
-
-    document_kind = forms.ChoiceField(
-        label="Είδος παραστατικού",
-        choices=[
-            ("RECEIPT", "Απόδειξη"),
-            ("INVOICE", "Τιμολόγιο"),
-        ],
-        required=True,
-    )
-
-    exit_date = forms.DateTimeField(
-        label="Ημερομηνία εξόδου",
-        required=True,
-        widget=forms.DateTimeInput(
-            attrs={"type": "datetime-local"},
-            format="%Y-%m-%dT%H:%M",
-        ),
-        input_formats=["%Y-%m-%dT%H:%M"],
-    )
-
-    document_number = forms.CharField(
-        label="Αριθμός παραστατικού",
-        max_length=20,
-        required=True,
-    )
 
     class Meta:
         model = WorkOrders
@@ -585,16 +628,47 @@ class WorkOrderCompletionForm(forms.ModelForm):
             "document_number",
         ]
 
+        labels = {
+            "exit_date": "Ημερομηνία και ώρα εξόδου",
+            "document_kind": "Τύπος παραστατικού",
+            "document_number": "Αριθμός παραστατικού",
+        }
+
+        widgets = {
+            "exit_date": forms.DateTimeInput(
+                attrs={"type": "datetime-local"}
+            ),
+            "document_number": forms.TextInput(
+                attrs={"maxlength": "20"}
+            ),
+        }
+
     def clean_document_number(self):
         number = self.cleaned_data["document_number"].strip()
 
         if not number:
             raise forms.ValidationError(
-                "Συμπλήρωσε τον αριθμό παραστατικού."
+                "Ο αριθμός παραστατικού είναι υποχρεωτικός."
+            )
+
+        if len(number) > 20:
+            raise forms.ValidationError(
+                "Ο αριθμός παραστατικού δεν μπορεί να ξεπερνά τους 20 χαρακτήρες."
             )
 
         return number
 
+    def clean_exit_date(self):
+        exit_date = self.cleaned_data["exit_date"]
+
+        if exit_date and self.instance.entry_date:
+            if exit_date < self.instance.entry_date:
+                raise forms.ValidationError(
+                    "Η ημερομηνία εξόδου δεν μπορεί να προηγείται "
+                    "της ημερομηνίας εισόδου."
+                )
+
+        return exit_date
 
 
 class WorkOrderCancellationForm(forms.ModelForm):
@@ -627,6 +701,7 @@ class WorkOrderCancellationForm(forms.ModelForm):
             )
 
         return reason
+
 
 class ServiceTemplateForm(forms.ModelForm):
     class Meta:
@@ -713,3 +788,47 @@ class AppUserEditForm(forms.ModelForm):
             user.save()
 
         return user
+
+
+class WorkshopSettingsForm(forms.ModelForm):
+
+    class Meta:
+        model = WorkshopSettings
+        fields = ["hourly_rate", "vat_rate"]
+
+        labels = {
+            "hourly_rate": "Ωριαία χρέωση εργασίας (€)",
+            "vat_rate": "Συντελεστής ΦΠΑ",
+        }
+
+        widgets = {
+            "hourly_rate": forms.NumberInput(attrs={
+                "step": "0.01",
+                "min": "0.01",
+            }),
+            "vat_rate": forms.NumberInput(attrs={
+                "step": "0.0001",
+                "min": "0",
+                "max": "1",
+            }),
+        }
+
+    def clean_hourly_rate(self):
+        value = self.cleaned_data["hourly_rate"]
+
+        if value <= 0:
+            raise forms.ValidationError(
+                "Η ωριαία χρέωση πρέπει να είναι μεγαλύτερη από μηδέν."
+            )
+
+        return value
+
+    def clean_vat_rate(self):
+        value = self.cleaned_data["vat_rate"]
+
+        if value < 0 or value > 1:
+            raise forms.ValidationError(
+                "Ο ΦΠΑ πρέπει να είναι μεταξύ 0 και 1."
+            )
+
+        return value

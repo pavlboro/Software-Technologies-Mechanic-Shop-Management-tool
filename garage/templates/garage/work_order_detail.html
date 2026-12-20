@@ -4,201 +4,367 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
     <title>Δελτίο εργασίας #{{ work_order.work_order_id }}</title>
+
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 20px;
+            color: #222;
+        }
+
+        h1, h2 {
+            margin-top: 25px;
+        }
+
+        .print-button {
+            padding: 10px 18px;
+            margin: 15px 0;
+            cursor: pointer;
+        }
+
+        .print-section {
+            margin-bottom: 20px;
+        }
+
+        .photo-gallery {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 20px;
+        }
+
+        .photo-card {
+            border: 1px solid #ccc;
+            padding: 10px;
+            max-width: 250px;
+        }
+
+        .photo-card img {
+            width: 100%;
+            height: auto;
+        }
+
+        @media print {
+            body {
+                margin: 10mm;
+                font-size: 11pt;
+                color: #000;
+            }
+
+            .print-hide {
+                display: none !important;
+            }
+
+            h1 {
+                text-align: center;
+                border-bottom: 2px solid #000;
+                padding-bottom: 10px;
+            }
+
+            h2 {
+                border-bottom: 1px solid #999;
+                padding-bottom: 5px;
+                page-break-after: avoid;
+            }
+
+            .photo-gallery {
+                gap: 10px;
+            }
+
+            .photo-card {
+                max-width: 180px;
+                break-inside: avoid;
+            }
+
+            a {
+                color: #000;
+                text-decoration: none;
+            }
+
+            li, p {
+                page-break-inside: avoid;
+            }
+        }
+    </style>
 </head>
+
 <body>
 
-{% include "garage/navbar.html" %}
+<div class="print-hide">
+    {% include "garage/navbar.html" %}
+</div>
 
 <h1>Δελτίο εργασίας #{{ work_order.work_order_id }}</h1>
 
-<h2>Στοιχεία δελτίου</h2>
+<div class="print-hide">
+    <button
+        type="button"
+        class="print-button"
+        onclick="window.print()"
+    >
+        Εκτύπωση δελτίου
+    </button>
+</div>
 
-<p>Κατάσταση: {{ work_order.status }}</p>
-<p>Ημερομηνία εισόδου: {{ work_order.entry_date|date:"d/m/Y H:i" }}</p>
-<p>Χιλιόμετρα: {{ work_order.odometer_km }}</p>
-<p>Αιτιολογία χιλιομέτρων: {{ work_order.odometer_reason|default:"—" }}</p>
-<p>Παράπονο πελάτη: {{ work_order.customer_complaint }}</p>
-<p>Διάγνωση: {{ work_order.diagnosis|default:"—" }}</p>
+<div class="print-section">
+    <h2>Στοιχεία δελτίου</h2>
 
-<h2>Στοιχεία οχήματος</h2>
+    <p>Κατάσταση: {{ work_order.status }}</p>
+    <p>Ημερομηνία εισόδου: {{ work_order.entry_date|date:"d/m/Y H:i" }}</p>
+    <p>Ημερομηνία εξόδου: {{ work_order.exit_date|date:"d/m/Y H:i"|default:"—" }}</p>
+    <p>Χιλιόμετρα: {{ work_order.odometer_km }}</p>
+    <p>Αιτιολογία χιλιομέτρων: {{ work_order.odometer_reason|default:"—" }}</p>
+    <p>Παράπονο πελάτη: {{ work_order.customer_complaint }}</p>
+    <p>Διάγνωση: {{ work_order.diagnosis|default:"—" }}</p>
+    <p>Είδος παραστατικού: {{ work_order.get_document_kind_display|default:work_order.document_kind|default:"—" }}</p>
+    <p>Αριθμός παραστατικού: {{ work_order.document_number|default:"—" }}</p>
+</div>
 
-<p>Όχημα: {{ work_order.vehicle }}</p>
-<p>VIN: {{ work_order.vehicle.vin }}</p>
+<div class="print-section">
+    <h2>Στοιχεία οχήματος</h2>
 
-<p>
-    <a href="{% url 'vehicle_history' work_order.vehicle.vehicle_id %}">
-        Ιστορικό οχήματος
-    </a>
-</p>
+    <p>Όχημα: {{ work_order.vehicle }}</p>
+    <p>VIN: {{ work_order.vehicle.vin }}</p>
 
-<h2>Στοιχεία πελάτη</h2>
+    <p class="print-hide">
+        <a href="{% url 'vehicle_history' work_order.vehicle.vehicle_id %}">
+            Ιστορικό οχήματος
+        </a>
+    </p>
+</div>
 
-<p>Ονοματεπώνυμο: {{ work_order.vehicle.customer.full_name }}</p>
-<p>Τηλέφωνο: {{ work_order.vehicle.customer.phone }}</p>
-<p>Email: {{ work_order.vehicle.customer.email|default:"—" }}</p>
+<div class="print-section">
+    <h2>Στοιχεία πελάτη</h2>
+
+    <p>Ονοματεπώνυμο: {{ work_order.vehicle.customer.full_name }}</p>
+    <p>Τηλέφωνο: {{ work_order.vehicle.customer.phone }}</p>
+    <p>Email: {{ work_order.vehicle.customer.email|default:"—" }}</p>
+</div>
 
 {% if work_order.status == "PENDING" %}
 
     {% if not is_mechanic %}
-        <h2>Ενέργειες δελτίου</h2>
+        <div class="print-hide">
+            <h2>Ενέργειες δελτίου</h2>
 
-        <p>
-            <a href="{% url 'edit_work_order_diagnosis' work_order.work_order_id %}">
-                Επεξεργασία διάγνωσης και εργασιών
-            </a>
-        </p>
+            <p>
+                <a href="{% url 'edit_work_order_diagnosis' work_order.work_order_id %}">
+                    Επεξεργασία διάγνωσης και εργασιών
+                </a>
+            </p>
+        </div>
     {% endif %}
 
-    <p>
-        <a href="{% url 'add_work_order_part' work_order.work_order_id %}">
-            Προσθήκη ανταλλακτικού
-        </a>
-    </p>
-
-    <p>
-        <a href="{% url 'add_labor_entry' work_order.work_order_id %}">
-            Καταχώριση εργατοωρών
-        </a>
-    </p>
-
-    {% if not is_mechanic %}
+    <div class="print-hide">
         <p>
-            <a href="{% url 'complete_work_order' work_order.work_order_id %}">
-                Ολοκλήρωση δελτίου
+            <a href="{% url 'add_work_order_part' work_order.work_order_id %}">
+                Προσθήκη ανταλλακτικού
             </a>
         </p>
-    {% endif %}
 
-    {% if user.role == "OWNER" %}
         <p>
-            <a href="{% url 'cancel_work_order' work_order.work_order_id %}">
-                Ακύρωση δελτίου
+            <a href="{% url 'add_labor_entry' work_order.work_order_id %}">
+                Καταχώριση εργατοωρών
             </a>
         </p>
-    {% endif %}
 
-    <h2>Εφαρμογή προτύπου Service</h2>
+        {% if not is_mechanic %}
+            <p>
+                <a href="{% url 'complete_work_order' work_order.work_order_id %}">
+                    Ολοκλήρωση δελτίου
+                </a>
+            </p>
+        {% endif %}
 
-    <form method="post">
-        {% csrf_token %}
-        <input type="hidden" name="action" value="apply_template">
+        {% if user.role == "OWNER" %}
+            <p>
+                <a href="{% url 'cancel_work_order' work_order.work_order_id %}">
+                    Ακύρωση δελτίου
+                </a>
+            </p>
+        {% endif %}
 
-        <label for="template_id">Επιλογή προτύπου:</label>
+        <h2>Εφαρμογή προτύπου Service</h2>
 
-        <select name="template_id" id="template_id" required>
-            <option value="">Επίλεξε πρότυπο</option>
+        <form method="post">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="apply_template">
 
-            {% for template in available_templates %}
-                <option value="{{ template.template_id }}">
-                    {{ template.name }}
-                </option>
-            {% empty %}
-                <option value="" disabled>Δεν υπάρχουν ενεργά πρότυπα</option>
-            {% endfor %}
-        </select>
+            <label for="template_id">Επιλογή προτύπου:</label>
 
-        <button type="submit">Εφαρμογή προτύπου</button>
-    </form>
+            <select name="template_id" id="template_id" required>
+                <option value="">Επίλεξε πρότυπο</option>
+
+                {% for template in available_templates %}
+                    <option value="{{ template.template_id }}">
+                        {{ template.name }}
+                    </option>
+                {% empty %}
+                    <option value="" disabled>Δεν υπάρχουν ενεργά πρότυπα</option>
+                {% endfor %}
+            </select>
+
+            <button type="submit">Εφαρμογή προτύπου</button>
+        </form>
+    </div>
 
 {% endif %}
 
 {% if not is_mechanic %}
-    <p>
+    <p class="print-hide">
         <a href="{% url 'work_order_financial_summary' work_order.work_order_id %}">
             Οικονομική σύνοψη
         </a>
     </p>
 {% endif %}
 
-<h2>Εργασίες</h2>
-
-<ul>
-    {% for task in tasks %}
-        <li>
-            <strong>{{ task.task_description }}</strong>
-
-            — Κατάσταση:
-            {{ task.get_status_display|default:task.status }}
-
-            — Μηχανικός:
-            {% if task.mechanic %}
-                {{ task.mechanic.full_name }}
-            {% elif task.mechanic_name_snapshot %}
-                <del>{{ task.mechanic_name_snapshot }}</del>
-                <small>(Διαγραμμένος λογαριασμός)</small>
-            {% else %}
-                Δεν έχει οριστεί
-            {% endif %}
-
-            {% if is_mechanic and work_order.status == "PENDING" and task.status == "PENDING" %}
-                <form method="post" style="display:inline;">
-                    {% csrf_token %}
-                    <input
-                        type="hidden"
-                        name="task_id"
-                        value="{{ task.work_order_task_id }}"
-                    >
-                    <button type="submit">Ολοκλήρωση εργασίας</button>
-                </form>
-            {% endif %}
-        </li>
-    {% empty %}
-        <li>Δεν υπάρχουν εργασίες.</li>
-    {% endfor %}
-</ul>
-
-{% if not is_mechanic %}
-
-    <h2>Ανταλλακτικά</h2>
+<div class="print-section">
+    <h2>Εργασίες</h2>
 
     <ul>
-        {% for item in parts %}
+        {% for task in tasks %}
             <li>
-                {{ item.part.description }}
-                — Ποσότητα: {{ item.quantity }}
-                — Τιμή: {{ item.unit_price_snapshot }} €
-            </li>
-        {% empty %}
-            <li>Δεν υπάρχουν ανταλλακτικά.</li>
-        {% endfor %}
-    </ul>
+                <strong>{{ task.task_description }}</strong>
 
-    <h2>Εργατοώρες</h2>
+                — Κατάσταση:
+                {{ task.get_status_display|default:task.status }}
 
-    <ul>
-        {% for entry in labor_entries %}
-            <li>
-                {{ entry.description }}
-                — {{ entry.hours }} ώρες
                 — Μηχανικός:
-                {% if entry.mechanic %}
-                    {{ entry.mechanic.full_name }}
-                {% elif entry.mechanic_name_snapshot %}
-                    <del>{{ entry.mechanic_name_snapshot }}</del>
+                {% if task.mechanic %}
+                    {{ task.mechanic.full_name }}
+                {% elif task.mechanic_name_snapshot %}
+                    <del>{{ task.mechanic_name_snapshot }}</del>
                     <small>(Διαγραμμένος λογαριασμός)</small>
                 {% else %}
-                    —
+                    Δεν έχει οριστεί
+                {% endif %}
+
+                {% if is_mechanic and work_order.status == "PENDING" and task.status == "PENDING" %}
+                    <form method="post" class="print-hide" style="display:inline;">
+                        {% csrf_token %}
+                        <input
+                            type="hidden"
+                            name="task_id"
+                            value="{{ task.work_order_task_id }}"
+                        >
+                        <button type="submit">Ολοκλήρωση εργασίας</button>
+                    </form>
                 {% endif %}
             </li>
         {% empty %}
-            <li>Δεν υπάρχουν καταχωρισμένες εργατοώρες.</li>
+            <li>Δεν υπάρχουν εργασίες.</li>
         {% endfor %}
     </ul>
+</div>
+
+{% if not is_mechanic %}
+
+    <div class="print-section">
+        <h2>Ανταλλακτικά</h2>
+
+        <ul>
+            {% for item in parts %}
+                <li>
+                    {{ item.part.description }}
+                    — Ποσότητα: {{ item.quantity }}
+                    — Τιμή: {{ item.unit_price_snapshot }} €
+                </li>
+            {% empty %}
+                <li>Δεν υπάρχουν ανταλλακτικά.</li>
+            {% endfor %}
+        </ul>
+    </div>
+
+    <div class="print-section">
+        <h2>Εργατοώρες</h2>
+
+        <ul>
+            {% for entry in labor_entries %}
+                <li>
+                    {{ entry.description }}
+                    — {{ entry.hours }} ώρες
+                    — Μηχανικός:
+                    {% if entry.mechanic %}
+                        {{ entry.mechanic.full_name }}
+                    {% elif entry.mechanic_name_snapshot %}
+                        <del>{{ entry.mechanic_name_snapshot }}</del>
+                        <small>(Διαγραμμένος λογαριασμός)</small>
+                    {% else %}
+                        —
+                    {% endif %}
+                </li>
+            {% empty %}
+                <li>Δεν υπάρχουν καταχωρισμένες εργατοώρες.</li>
+            {% endfor %}
+        </ul>
+    </div>
 
 {% endif %}
 
-<p>
-    <a href="{% url 'work_order_list' %}">
-        Επιστροφή στα δελτία
-    </a>
-</p>
+<hr>
 
-<p>
-    <a href="{% url 'home' %}">
-        Επιστροφή στην αρχική
-    </a>
-</p>
+<div class="print-section">
+    <h2>Φωτογραφίες δελτίου εργασίας</h2>
+
+    {% if work_order_photos %}
+        <div class="photo-gallery">
+
+            {% for photo in work_order_photos %}
+                <div class="photo-card">
+
+                    <img
+                        src="{{ MEDIA_URL }}{{ photo.photo_url }}"
+                        alt="{{ photo.caption|default:'Φωτογραφία δελτίου' }}"
+                    >
+
+                    <p>
+                        <strong>Κατηγορία:</strong>
+                        {{ photo.photo_category }}
+                    </p>
+
+                    {% if photo.caption %}
+                        <p>
+                            <strong>Περιγραφή:</strong>
+                            {{ photo.caption }}
+                        </p>
+                    {% endif %}
+
+                    <p>
+                        <strong>Ημερομηνία:</strong>
+                        {{ photo.uploaded_at|date:"d/m/Y H:i" }}
+                    </p>
+
+                </div>
+            {% endfor %}
+
+        </div>
+    {% else %}
+        <p>Δεν υπάρχουν φωτογραφίες για αυτό το δελτίο.</p>
+    {% endif %}
+</div>
+
+<div class="print-hide">
+    {% if work_order.status == "PENDING" %}
+        <p>
+            <a href="{% url 'upload_work_order_photo' work_order.work_order_id %}">
+                Μεταφόρτωση φωτογραφίας
+            </a>
+        </p>
+    {% endif %}
+
+    <p>
+        <a href="{% url 'work_order_list' %}">
+            Επιστροφή στα δελτία
+        </a>
+    </p>
+
+    <p>
+        <a href="{% url 'home' %}">
+            Επιστροφή στην αρχική
+        </a>
+    </p>
+</div>
 
 </body>
 </html>

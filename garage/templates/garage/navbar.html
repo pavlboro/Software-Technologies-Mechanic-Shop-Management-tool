@@ -12,6 +12,7 @@
     {% if user.role == "OWNER" %}
         | <a href="{% url 'user_list' %}">Διαχείριση χρηστών</a>
         | <a href="{% url 'service_template_list' %}">Πρότυπα Service</a>
+        | <a href="{% url 'workshop_settings' %}">Ρυθμίσεις συνεργείου</a>
     {% endif %}
 </nav>
 

@@ -21,6 +21,10 @@
     <input type="text" name="registration_no"
            value="{{ filters.registration_no }}">
 
+    <label>VIN:</label>
+    <input type="text" name="vin"
+           value="{{ filters.vin }}">
+
     <label>Μάρκα:</label>
     <input type="text" name="make"
            value="{{ filters.make }}">
@@ -32,6 +36,24 @@
     <label>Πελάτης:</label>
     <input type="text" name="customer_name"
            value="{{ filters.customer_name }}">
+
+    <label>ΑΦΜ:</label>
+    <input type="text" name="tax_number"
+           value="{{ filters.tax_number }}">
+
+    <label>Περιγραφή εργασίας:</label>
+    <input type="text" name="task_description"
+           value="{{ filters.task_description }}">
+
+    <label>Ανταλλακτικό:</label>
+    <input type="text" name="part"
+           value="{{ filters.part }}">
+
+    <label>Μηχανικός:</label>
+    <input type="text" name="mechanic"
+           value="{{ filters.mechanic }}">
+
+    <br><br>
 
     <label>Κατάσταση:</label>
     <select name="status">
@@ -49,6 +71,28 @@
             Ακυρωμένο
         </option>
     </select>
+
+    <br><br>
+
+    <label>Είσοδος από:</label>
+    <input type="date" name="entry_from"
+           value="{{ filters.entry_from }}">
+
+    <label>Είσοδος έως:</label>
+    <input type="date" name="entry_to"
+           value="{{ filters.entry_to }}">
+
+    <br><br>
+
+    <label>Έξοδος από:</label>
+    <input type="date" name="exit_from"
+           value="{{ filters.exit_from }}">
+
+    <label>Έξοδος έως:</label>
+    <input type="date" name="exit_to"
+           value="{{ filters.exit_to }}">
+
+    <br><br>
 
     <button type="submit">Αναζήτηση</button>
     <a href="{% url 'work_order_list' %}">Καθαρισμός</a>
@@ -100,4 +144,3 @@
 
 </body>
 </html>
-

@@ -1,18 +1,69 @@
-from django.shortcuts import render, redirect, get_object_or_404, render, redirect
+
+import csv
+import io
+import os
+from django.conf import settings
+from decimal import Decimal, InvalidOperation
+from django.shortcuts import (render,redirect,get_object_or_404,)
 from django.utils import timezone
 from django.http import HttpResponseForbidden
 from django.contrib.auth import authenticate, login, logout
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
-from django.db.models import Q,Prefetch
-from decimal import Decimal
-from .models import (WorkOrders,WorkOrderTasks,Parts,WorkOrderParts,LaborEntries,Vehicles,ServiceTemplates,
-ServiceTemplateTasks,ServiceTemplateParts,AppUsers)
+from django.db.models import Q, Prefetch
+from django.core.files.storage import default_storage
+from django.core.files.base import ContentFile
+from django.utils.timezone import now
+from .models import (WorkOrders,WorkOrderTasks,Parts,WorkOrderParts,LaborEntries,Vehicles,
+    ServiceTemplates,ServiceTemplateTasks,ServiceTemplateParts,AppUsers,CsvImportBatches,WorkOrderPhotos,WorkshopSettings,)
 from .forms import (WorkOrderForm,CustomerForm,VehicleForm,WorkOrderTaskForm,WorkOrderDiagnosisForm,
-WorkOrderPartForm,LaborEntryForm,MechanicForm,WorkOrderCompletionForm,WorkOrderCancellationForm,
-ReceptionistForm,ServiceTemplateForm,ServiceTemplateTaskForm,ServiceTemplatePartForm,AppUserEditForm)
+    WorkOrderPartForm,PartsImportForm,LaborEntryForm,MechanicForm,WorkOrderCompletionForm,WorkOrderCancellationForm,
+    ReceptionistForm,ServiceTemplateForm,ServiceTemplateTaskForm,ServiceTemplatePartForm,AppUserEditForm,WorkOrderPhotoForm,WorkshopSettingsForm,)
 
+def workshop_settings_view(request):
+    if (
+        not request.user.is_authenticated
+        or request.user.role != "OWNER"
+    ):
+        return HttpResponseForbidden(
+            "Δεν έχεις δικαίωμα πρόσβασης στις ρυθμίσεις συνεργείου."
+        )
 
+    settings = get_object_or_404(
+        WorkshopSettings,
+        settings_id=1
+    )
+
+    if request.method == "POST":
+        form = WorkshopSettingsForm(
+            request.POST,
+            instance=settings
+        )
+
+        if form.is_valid():
+            workshop_settings = form.save(commit=False)
+            workshop_settings.updated_by = request.user
+            workshop_settings.updated_at = timezone.now()
+            workshop_settings.save()
+
+            messages.success(
+                request,
+                "Οι ρυθμίσεις συνεργείου αποθηκεύτηκαν επιτυχώς."
+            )
+
+            return redirect("workshop_settings")
+
+    else:
+        form = WorkshopSettingsForm(instance=settings)
+
+    return render(
+        request,
+        "garage/workshop_settings.html",
+        {
+            "form": form,
+            "workshop_settings": settings,
+        }
+    )
 
 def work_order_financial_summary(request, work_order_id):
     if (
@@ -150,6 +201,8 @@ def create_receptionist(request):
 
 
 
+
+
 def add_labor_entry(request, work_order_id):
     if not request.user.is_authenticated:
         return redirect("user_login")
@@ -168,7 +221,10 @@ def add_labor_entry(request, work_order_id):
         return redirect("work_order_list")
 
     is_mechanic = request.user.role == "MECHANIC"
+    is_owner = request.user.role == "OWNER"
 
+    # Ο μηχανικός πρέπει να έχει τουλάχιστον μία εργασία
+    # ανατεθειμένη στο συγκεκριμένο δελτίο.
     if is_mechanic:
         has_assignment = WorkOrderTasks.objects.filter(
             work_order=work_order,
@@ -180,6 +236,21 @@ def add_labor_entry(request, work_order_id):
                 "Δεν έχεις δικαίωμα καταχώρισης σε αυτό το δελτίο."
             )
 
+    # Για γραμματεία και μηχανικό απαιτείται έγκυρο snapshot.
+    # Ο OWNER μπορεί να ορίσει τη χρέωση στην καταχώριση.
+    if not is_owner and (
+        work_order.hourly_rate_snapshot is None
+        or work_order.hourly_rate_snapshot <= 0
+    ):
+        messages.error(
+            request,
+            "Το δελτίο δεν διαθέτει έγκυρη αποθηκευμένη ωριαία χρέωση."
+        )
+        return redirect(
+            "view_work_order",
+            work_order_id=work_order_id
+        )
+
     if request.method == "POST":
         form = LaborEntryForm(
             request.POST,
@@ -189,13 +260,22 @@ def add_labor_entry(request, work_order_id):
 
         if form.is_valid():
             labor_entry = form.save(commit=False)
+
             labor_entry.work_order = work_order
             labor_entry.created_at = timezone.now()
 
-            if is_mechanic:
-                labor_entry.mechanic = request.user
+            # Ο OWNER ορίζει την ωριαία χρέωση.
+            # Οι υπόλοιποι χρησιμοποιούν το snapshot του δελτίου.
+            if is_owner:
+                labor_entry.hourly_rate = form.cleaned_data["hourly_rate"]
+            else:
                 labor_entry.hourly_rate = work_order.hourly_rate_snapshot
 
+            # Ο μηχανικός καταχωρίζει μόνο τη δική του εργασία.
+            if is_mechanic:
+                labor_entry.mechanic = request.user
+
+            # Διατήρηση ονόματος μηχανικού για το ιστορικό.
             if labor_entry.mechanic:
                 labor_entry.mechanic_name_snapshot = (
                     labor_entry.mechanic.full_name
@@ -207,6 +287,7 @@ def add_labor_entry(request, work_order_id):
                 "add_labor_entry",
                 work_order_id=work_order_id
             )
+
     else:
         form = LaborEntryForm(
             work_order=work_order,
@@ -346,6 +427,8 @@ def create_vehicle(request):
     return render(request, "garage/vehicle_form.html", {"form": form})
 
 
+
+
 def create_work_order(request):
     if (
         not request.user.is_authenticated
@@ -358,20 +441,118 @@ def create_work_order(request):
     if request.method == "POST":
         form = WorkOrderForm(request.POST)
 
-        if form.is_valid():
+        photo_form = WorkOrderPhotoForm(
+            request.POST,
+            request.FILES
+        )
+
+        # Η φωτογραφία είναι προαιρετική.
+        photo_form.fields["photo"].required = False
+
+        photo = request.FILES.get("photo")
+
+        form_valid = form.is_valid()
+        photo_valid = True
+
+        if photo:
+            photo_valid = photo_form.is_valid()
+
+        if form_valid and photo_valid:
+
+            # Ανάκτηση των τρεχουσών ρυθμίσεων συνεργείου.
+            workshop_settings = get_object_or_404(
+                WorkshopSettings,
+                settings_id=1
+            )
+
+            # Δεν επιτρέπεται δημιουργία δελτίου
+            # χωρίς θετική ωριαία χρέωση.
+            if workshop_settings.hourly_rate <= 0:
+                messages.error(
+                    request,
+                    "Πρέπει πρώτα να ορίσετε θετική ωριαία "
+                    "χρέωση στις ρυθμίσεις συνεργείου."
+                )
+
+                return render(
+                    request,
+                    "garage/work_order_form.html",
+                    {
+                        "form": form,
+                        "photo_form": photo_form,
+                    }
+                )
+
             work_order = form.save(commit=False)
+
             now = timezone.now()
+
             work_order.status = "PENDING"
             work_order.entry_date = now
             work_order.created_at = now
             work_order.updated_at = now
             work_order.opened_by = request.user
+
+            # Αποθήκευση αντιγράφων των οικονομικών ρυθμίσεων.
+            work_order.hourly_rate_snapshot = (
+                workshop_settings.hourly_rate
+            )
+            work_order.vat_rate_snapshot = (
+                workshop_settings.vat_rate
+            )
+
             work_order.save()
-            return redirect("create_work_order")
+
+            # Αποθήκευση προαιρετικής φωτογραφίας.
+            if photo:
+                photo_category = photo_form.cleaned_data[
+                    "photo_category"
+                ]
+                caption = photo_form.cleaned_data["caption"]
+
+                extension = os.path.splitext(photo.name)[1].lower()
+
+                filename = (
+                    f"work_orders/{work_order.work_order_id}/"
+                    f"{timezone.now().strftime('%Y%m%d%H%M%S%f')}"
+                    f"{extension}"
+                )
+
+                saved_path = default_storage.save(
+                    filename,
+                    ContentFile(photo.read())
+                )
+
+                WorkOrderPhotos.objects.create(
+                    work_order=work_order,
+                    uploaded_by=request.user,
+                    photo_url=saved_path,
+                    photo_category=photo_category,
+                    caption=caption or None,
+                    uploaded_at=timezone.now()
+                )
+
+            return redirect(
+                "view_work_order",
+                work_order_id=work_order.work_order_id
+            )
+
     else:
         form = WorkOrderForm()
+        photo_form = WorkOrderPhotoForm()
 
-    return render(request, "garage/work_order_form.html", {"form": form})
+        # Δεν απαιτείται επιλογή φωτογραφίας.
+        photo_form.fields["photo"].required = False
+
+    return render(
+        request,
+        "garage/work_order_form.html",
+        {
+            "form": form,
+            "photo_form": photo_form,
+        }
+    )
+
 
 
 def edit_work_order_diagnosis(request, work_order_id):
@@ -424,6 +605,7 @@ def edit_work_order_diagnosis(request, work_order_id):
 
 
 
+
 def work_order_list(request):
     if not request.user.is_authenticated:
         return redirect("user_login")
@@ -446,11 +628,22 @@ def work_order_list(request):
     # Κριτήρια αναζήτησης
     order_id = request.GET.get("work_order_id", "").strip()
     registration_no = request.GET.get("registration_no", "").strip()
+    vin = request.GET.get("vin", "").strip()
     make = request.GET.get("make", "").strip()
     model = request.GET.get("model", "").strip()
     customer_name = request.GET.get("customer_name", "").strip()
+    tax_number = request.GET.get("tax_number", "").strip()
+    task_description = request.GET.get("task_description", "").strip()
+    part = request.GET.get("part", "").strip()
+    mechanic = request.GET.get("mechanic", "").strip()
     status = request.GET.get("status", "").strip()
 
+    entry_from = request.GET.get("entry_from", "").strip()
+    entry_to = request.GET.get("entry_to", "").strip()
+    exit_from = request.GET.get("exit_from", "").strip()
+    exit_to = request.GET.get("exit_to", "").strip()
+
+    # Αριθμός δελτίου
     if order_id:
         if order_id.isdigit():
             work_orders = work_orders.filter(
@@ -459,6 +652,7 @@ def work_order_list(request):
         else:
             work_orders = work_orders.none()
 
+    # Πινακίδα - υποστήριξη ελληνικών και λατινικών
     if registration_no:
         greek_to_latin = str.maketrans({
             "Α": "A", "Β": "B", "Ε": "E",
@@ -493,7 +687,13 @@ def work_order_list(request):
             )
         ).distinct()
 
-    # Τα παρακάτω φίλτρα λειτουργούν ανεξάρτητα από την πινακίδα.
+    # VIN
+    if vin:
+        work_orders = work_orders.filter(
+            vehicle__vin__icontains=vin
+        )
+
+    # Μάρκα και μοντέλο
     if make:
         work_orders = work_orders.filter(
             vehicle__make__icontains=make
@@ -504,20 +704,73 @@ def work_order_list(request):
             vehicle__model__icontains=model
         )
 
+    # Στοιχεία πελάτη
     if customer_name:
         work_orders = work_orders.filter(
             vehicle__customer__full_name__icontains=customer_name
         )
 
+    if tax_number:
+        work_orders = work_orders.filter(
+            vehicle__customer__tax_number__icontains=tax_number
+        )
+
+    # Περιγραφή εργασίας
+    if task_description:
+        work_orders = work_orders.filter(
+            workordertasks__task_description__icontains=task_description
+        )
+
+    # Ανταλλακτικό: περιγραφή ή κωδικός
+    if part:
+        work_orders = work_orders.filter(
+            workorderparts__part__description__icontains=part
+        ) | work_orders.filter(
+            workorderparts__part__part_code__icontains=part
+        )
+
+    # Μηχανικός: ονοματεπώνυμο ή username
+    if mechanic:
+        work_orders = work_orders.filter(
+            workordertasks__mechanic__full_name__icontains=mechanic
+        ) | work_orders.filter(
+            workordertasks__mechanic__username__icontains=mechanic
+        ) | work_orders.filter(
+            workordertasks__mechanic_name_snapshot__icontains=mechanic
+        )
+
+    # Κατάσταση
     if status in ["PENDING", "COMPLETED", "CANCELLED"]:
         work_orders = work_orders.filter(
             status=status
         )
 
+    # Ημερομηνίες εισόδου
+    if entry_from:
+        work_orders = work_orders.filter(
+            entry_date__date__gte=entry_from
+        )
+
+    if entry_to:
+        work_orders = work_orders.filter(
+            entry_date__date__lte=entry_to
+        )
+
+    # Ημερομηνίες εξόδου
+    if exit_from:
+        work_orders = work_orders.filter(
+            exit_date__date__gte=exit_from
+        )
+
+    if exit_to:
+        work_orders = work_orders.filter(
+            exit_date__date__lte=exit_to
+        )
+
     work_orders = work_orders.select_related(
         "vehicle",
         "vehicle__customer"
-    ).order_by("-work_order_id")
+    ).distinct().order_by("-work_order_id")
 
     return render(
         request,
@@ -527,10 +780,19 @@ def work_order_list(request):
             "filters": {
                 "work_order_id": order_id,
                 "registration_no": registration_no,
+                "vin": vin,
                 "make": make,
                 "model": model,
                 "customer_name": customer_name,
+                "tax_number": tax_number,
+                "task_description": task_description,
+                "part": part,
+                "mechanic": mechanic,
                 "status": status,
+                "entry_from": entry_from,
+                "entry_to": entry_to,
+                "exit_from": exit_from,
+                "exit_to": exit_to,
             },
         },
     )
@@ -587,10 +849,22 @@ def add_work_order_part(request, work_order_id):
             ).first()
 
             if existing_part:
+                # Αν υπάρχει ήδη, αυξάνουμε την ποσότητα.
+                # Διατηρούμε την αρχική αποθηκευμένη τιμή.
                 existing_part.quantity += work_order_part.quantity
-                existing_part.save(update_fields=["quantity"])
 
+                existing_part.save(
+                    update_fields=["quantity"]
+                )
 
+            else:
+                # Αν είναι νέο ανταλλακτικό, αποθηκεύουμε
+                # την τρέχουσα τιμή του ως snapshot.
+                work_order_part.unit_price_snapshot = (
+                    work_order_part.part.unit_price
+                )
+
+                work_order_part.save()
 
             return redirect(
                 "add_work_order_part",
@@ -623,6 +897,7 @@ def add_work_order_part(request, work_order_id):
 
 
 
+
 def complete_work_order(request, work_order_id):
     if (
         not request.user.is_authenticated
@@ -640,6 +915,24 @@ def complete_work_order(request, work_order_id):
     if work_order.status != "PENDING":
         return redirect("work_order_list")
 
+    # Έλεγχος για εκκρεμείς εργασίες.
+    pending_tasks = WorkOrderTasks.objects.filter(
+        work_order=work_order,
+        status="PENDING"
+    )
+
+    if pending_tasks.exists():
+        messages.error(
+            request,
+            "Δεν μπορεί να ολοκληρωθεί το δελτίο. "
+            "Υπάρχουν εργασίες που δεν έχουν ολοκληρωθεί."
+        )
+
+        return redirect(
+            "view_work_order",
+            work_order_id=work_order_id
+        )
+
     if request.method == "POST":
         form = WorkOrderCompletionForm(
             request.POST,
@@ -652,15 +945,8 @@ def complete_work_order(request, work_order_id):
             work_order.updated_at = timezone.now()
             work_order.save()
 
-            WorkOrderTasks.objects.filter(
-                work_order=work_order,
-                status="PENDING"
-            ).update(
-                status="COMPLETED",
-                updated_at=timezone.now()
-            )
-
             return redirect("work_order_list")
+
     else:
         form = WorkOrderCompletionForm(
             instance=work_order,
@@ -726,6 +1012,9 @@ def cancel_work_order(request, work_order_id):
             "form": form,
         }
     )
+
+
+
 
 
 
@@ -799,6 +1088,7 @@ def view_work_order(request, work_order_id):
                 status="PENDING",
                 mechanic=request.user if is_mechanic else None,
                 hours_worked=Decimal("0.00"),
+                estimated_hours=template_task.default_hours,
                 mechanic_name_snapshot=(
                     request.user.full_name if is_mechanic else None
                 ),
@@ -876,6 +1166,20 @@ def view_work_order(request, work_order_id):
         is_active=True
     ).order_by("name")
 
+    # Φωτογραφίες δελτίου εργασίας
+    work_order_photos = WorkOrderPhotos.objects.filter(
+        work_order=work_order
+    ).order_by("-uploaded_at")
+
+    # Κοινά δεδομένα context
+    common_context = {
+        "work_order": work_order,
+        "work_order_photos": work_order_photos,
+        "MEDIA_URL": settings.MEDIA_URL,
+        "is_mechanic": is_mechanic,
+        "available_templates": available_templates,
+    }
+
     # Προβολή από μηχανικό
     if is_mechanic:
 
@@ -894,17 +1198,16 @@ def view_work_order(request, work_order_id):
             mechanic=request.user
         ).select_related("mechanic")
 
+        common_context.update({
+            "tasks": tasks,
+            "parts": [],
+            "labor_entries": [],
+        })
+
         return render(
             request,
             "garage/work_order_detail.html",
-            {
-                "work_order": work_order,
-                "tasks": tasks,
-                "parts": [],
-                "labor_entries": [],
-                "is_mechanic": True,
-                "available_templates": available_templates,
-            }
+            common_context
         )
 
     # Προβολή από OWNER / RECEPTIONIST
@@ -920,18 +1223,20 @@ def view_work_order(request, work_order_id):
         work_order=work_order
     ).select_related("mechanic", "work_order_task")
 
+    common_context.update({
+        "tasks": tasks,
+        "parts": parts,
+        "labor_entries": labor_entries,
+    })
+
     return render(
         request,
         "garage/work_order_detail.html",
-        {
-            "work_order": work_order,
-            "tasks": tasks,
-            "parts": parts,
-            "labor_entries": labor_entries,
-            "is_mechanic": False,
-            "available_templates": available_templates,
-        }
+        common_context
     )
+
+
+
 
 def home(request):
     if not request.user.is_authenticated:
@@ -1291,3 +1596,262 @@ def delete_user(request, user_id):
     )
 
     return redirect("user_list")
+
+
+
+def import_parts_csv(request):
+    if not request.user.is_authenticated:
+        return redirect("user_login")
+
+    if request.user.role not in ["OWNER", "RECEPTIONIST"]:
+        return HttpResponseForbidden(
+            "Δεν έχεις δικαίωμα εισαγωγής ανταλλακτικών."
+        )
+
+    if request.method == "POST":
+        form = PartsImportForm(request.POST, request.FILES)
+
+        if form.is_valid():
+            uploaded_file = form.cleaned_data["file"]
+
+            try:
+                content = uploaded_file.read().decode("utf-8-sig")
+                reader = csv.DictReader(io.StringIO(content))
+
+                required_columns = {
+                    "part_code",
+                    "description",
+                    "manufacturer",
+                    "unit_price",
+                    "is_active",
+                }
+
+                if not reader.fieldnames or not required_columns.issubset(
+                    set(reader.fieldnames)
+                ):
+                    form.add_error(
+                        "file",
+                        "Το CSV πρέπει να περιέχει τις στήλες: "
+                        "part_code, description, manufacturer, "
+                        "unit_price, is_active."
+                    )
+                else:
+                    rows_read = 0
+                    rows_inserted = 0
+                    rows_updated = 0
+                    rows_failed = 0
+                    errors = []
+
+                    for line_number, row in enumerate(reader, start=2):
+                        if not any(
+                            value and value.strip()
+                            for value in row.values()
+                            if isinstance(value, str)
+                        ):
+                            continue
+
+                        rows_read += 1
+
+                        try:
+                            part_code = (row["part_code"] or "").strip()
+                            description = (row["description"] or "").strip()
+                            manufacturer = (
+                                row["manufacturer"] or ""
+                            ).strip()
+                            price_text = (
+                                row["unit_price"] or ""
+                            ).strip()
+                            active_text = (
+                                row["is_active"] or ""
+                            ).strip().lower()
+
+                            if not part_code or len(part_code) > 30:
+                                raise ValueError(
+                                    "Μη έγκυρος κωδικός ανταλλακτικού."
+                                )
+
+                            if not description or len(description) > 100:
+                                raise ValueError(
+                                    "Μη έγκυρη περιγραφή."
+                                )
+
+                            if len(manufacturer) > 50:
+                                raise ValueError(
+                                    "Το όνομα κατασκευαστή είναι πολύ μεγάλο."
+                                )
+
+                            try:
+                                price = Decimal(price_text)
+                            except InvalidOperation:
+                                raise ValueError(
+                                    "Μη έγκυρη τιμή ανταλλακτικού."
+                                )
+
+                            if not price.is_finite() or price < 0:
+                                raise ValueError(
+                                    "Η τιμή πρέπει να είναι θετικός αριθμός ή μηδέν."
+                                )
+
+                            if active_text in ["true", "1", "yes"]:
+                                is_active = True
+                            elif active_text in ["false", "0", "no"]:
+                                is_active = False
+                            else:
+                                raise ValueError(
+                                    "Το is_active πρέπει να είναι "
+                                    "true ή false."
+                                )
+
+                            part = Parts.objects.filter(
+                                part_code=part_code
+                            ).first()
+
+                            if part:
+                                part.description = description
+                                part.manufacturer = manufacturer or None
+                                part.unit_price = price
+                                part.is_active = is_active
+                                part.updated_at = timezone.now()
+                                part.save()
+
+                                rows_updated += 1
+                            else:
+                                Parts.objects.create(
+                                    part_code=part_code,
+                                    description=description,
+                                    manufacturer=manufacturer or None,
+                                    unit_price=price,
+                                    is_active=is_active,
+                                    updated_at=timezone.now(),
+                                )
+
+                                rows_inserted += 1
+
+                        except (ValueError, InvalidOperation, TypeError) as error:
+                            rows_failed += 1
+                            errors.append(
+                                f"Γραμμή {line_number}: {error}"
+                            )
+
+                    CsvImportBatches.objects.create(
+                        imported_by=request.user,
+                        source_filename=uploaded_file.name,
+                        imported_at=timezone.now(),
+                        rows_read=rows_read,
+                        rows_inserted=rows_inserted,
+                        rows_updated=rows_updated,
+                        rows_failed=rows_failed,
+                        error_report="\n".join(errors) if errors else None,
+                    )
+
+                    messages.success(
+                        request,
+                        f"Η εισαγωγή ολοκληρώθηκε. "
+                        f"Νέα: {rows_inserted}, "
+                        f"Ενημερωμένα: {rows_updated}, "
+                        f"Αποτυχημένα: {rows_failed}."
+                    )
+
+                    return redirect("import_parts_csv")
+
+            except UnicodeDecodeError:
+                form.add_error(
+                    "file",
+                    "Το αρχείο πρέπει να έχει κωδικοποίηση UTF-8."
+                )
+
+    else:
+        form = PartsImportForm()
+
+    return render(
+        request,
+        "garage/parts_import.html",
+        {"form": form},
+    )
+
+def upload_work_order_photo(request, work_order_id):
+    if not request.user.is_authenticated:
+        return redirect("user_login")
+
+    if request.user.role not in ["OWNER", "RECEPTIONIST", "MECHANIC"]:
+        return HttpResponseForbidden(
+            "Δεν έχεις δικαίωμα μεταφόρτωσης φωτογραφιών."
+        )
+
+    work_order = get_object_or_404(
+        WorkOrders,
+        work_order_id=work_order_id
+    )
+
+    is_mechanic = request.user.role == "MECHANIC"
+
+    if is_mechanic:
+        has_assignment = WorkOrderTasks.objects.filter(
+            work_order=work_order,
+            mechanic=request.user
+        ).exists()
+
+        if not has_assignment:
+            return HttpResponseForbidden(
+                "Δεν έχεις πρόσβαση σε αυτό το δελτίο."
+            )
+
+    if work_order.status != "PENDING":
+        return HttpResponseForbidden(
+            "Δεν μπορείς να προσθέσεις φωτογραφίες σε ολοκληρωμένο δελτίο."
+        )
+
+    if request.method == "POST":
+        form = WorkOrderPhotoForm(
+            request.POST,
+            request.FILES
+        )
+
+        if form.is_valid():
+            photo = form.cleaned_data["photo"]
+            photo_category = form.cleaned_data["photo_category"]
+            caption = form.cleaned_data["caption"]
+
+            extension = os.path.splitext(photo.name)[1].lower()
+
+            filename = (
+                f"work_orders/{work_order_id}/"
+                f"{timezone.now().strftime('%Y%m%d%H%M%S%f')}"
+                f"{extension}"
+            )
+
+            saved_path = default_storage.save(
+                filename,
+                ContentFile(photo.read())
+            )
+
+            WorkOrderPhotos.objects.create(
+                work_order=work_order,
+                uploaded_by=request.user,
+                photo_url=saved_path,
+                photo_category=photo_category,
+                caption=caption or None,
+                uploaded_at=timezone.now()
+            )
+
+            messages.success(
+                request,
+                "Η φωτογραφία αποθηκεύτηκε επιτυχώς."
+            )
+
+            return redirect(
+                "view_work_order",
+                work_order_id=work_order_id
+            )
+
+    else:
+        form = WorkOrderPhotoForm()
+
+    return render(
+        request,
+        "garage/work_order_photo_form.html",
+        {
+            "form": form,
+            "work_order": work_order,
+        }
+    )

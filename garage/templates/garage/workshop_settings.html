@@ -1,0 +1,63 @@
+
+<!DOCTYPE html>
+<html lang="el">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ρυθμίσεις συνεργείου</title>
+</head>
+<body>
+
+    {% include "garage/navbar.html" %}
+
+    <h1>Ρυθμίσεις συνεργείου</h1>
+
+    <h2>Τρέχουσες ρυθμίσεις</h2>
+
+    <p>
+        <strong>Ωριαία χρέωση:</strong>
+        {{ workshop_settings.hourly_rate }} €
+    </p>
+
+    <p>
+        <strong>ΦΠΑ:</strong>
+        {{ workshop_settings.vat_rate|floatformat:4 }}
+        ({{ workshop_settings.vat_rate|floatformat:2|add:"0" }} ως δεκαδική εμφάνιση)
+    </p>
+
+    <p>
+        <strong>Τελευταία ενημέρωση:</strong>
+        {% if workshop_settings.updated_at %}
+            {{ workshop_settings.updated_at|date:"d/m/Y H:i" }}
+        {% else %}
+            Δεν υπάρχει καταχώριση.
+        {% endif %}
+    </p>
+
+    <p>
+        <strong>Ενημερώθηκε από:</strong>
+        {% if workshop_settings.updated_by %}
+            {{ workshop_settings.updated_by.full_name }}
+        {% else %}
+            Δεν έχει οριστεί.
+        {% endif %}
+    </p>
+
+    <hr>
+
+    <h2>Επεξεργασία ρυθμίσεων</h2>
+
+    <form method="POST">
+        {% csrf_token %}
+
+        {{ form.as_p }}
+
+        <button type="submit">Αποθήκευση ρυθμίσεων</button>
+    </form>
+
+    <p>
+        <a href="{% url 'home' %}">Επιστροφή στην αρχική</a>
+    </p>
+
+</body>
+</html>

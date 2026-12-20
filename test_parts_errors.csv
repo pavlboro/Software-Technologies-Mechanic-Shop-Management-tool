@@ -1,0 +1,4 @@
+part_code,description,manufacturer,unit_price,is_active
+FIL-0002,Φίλτρο αέρα,Bosch,15.00,true
+BAD-0001,Λανθασμένο ανταλλακτικό,Bosch,abc,true
+LUB-0002,Λάδι κινητήρα,Castrol,42.00,true
