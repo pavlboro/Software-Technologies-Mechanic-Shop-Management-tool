@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="el">
 <head>
@@ -97,34 +96,110 @@
 
 <h1>Δελτίο εργασίας #{{ work_order.work_order_id }}</h1>
 
-<div class="print-hide">
-    <button
-        type="button"
-        class="print-button"
-        onclick="window.print()"
-    >
-        Εκτύπωση δελτίου
-    </button>
-</div>
+{# Εκτύπωση και αποστολή από OWNER και RECEPTIONIST #}
+{% if user.role == "OWNER" or user.role == "RECEPTIONIST" %}
+    <div class="print-hide">
+
+        <button
+            type="button"
+            class="print-button"
+            onclick="window.print()"
+        >
+            Εκτύπωση δελτίου
+        </button>
+
+        {% if work_order.vehicle.customer.email %}
+            <button
+                type="button"
+                class="print-button"
+                data-email="{{ work_order.vehicle.customer.email }}"
+                data-work-order="{{ work_order.work_order_id }}"
+                onclick="openWorkOrderEmail(this)"
+            >
+                Αποστολή στον πελάτη
+            </button>
+        {% else %}
+            <p>Δεν υπάρχει καταχωρισμένο email για τον πελάτη.</p>
+        {% endif %}
+
+    </div>
+{% endif %}
+
+{# Συμμετοχή μηχανικού στο δελτίο #}
+{% if can_join_work_order %}
+    <div class="print-hide">
+        <h2>Συμμετοχή στο δελτίο</h2>
+
+        <p>
+            Μπορείς να δηλώσεις συμμετοχή σε αυτό το δελτίο
+            και να καταχωρίσεις τις δικές σου εργασίες.
+        </p>
+
+        <form method="POST">
+            {% csrf_token %}
+
+            <input
+                type="hidden"
+                name="action"
+                value="join_work_order"
+            >
+
+            <button type="submit">
+                Συμμετοχή στο δελτίο εργασίας
+            </button>
+        </form>
+    </div>
+
+{% elif is_mechanic and is_participant %}
+    <div class="print-hide">
+        <p>
+            Έχεις δηλώσει συμμετοχή σε αυτό το δελτίο.
+        </p>
+    </div>
+{% endif %}
 
 <div class="print-section">
     <h2>Στοιχεία δελτίου</h2>
 
     <p>Κατάσταση: {{ work_order.status }}</p>
-    <p>Ημερομηνία εισόδου: {{ work_order.entry_date|date:"d/m/Y H:i" }}</p>
-    <p>Ημερομηνία εξόδου: {{ work_order.exit_date|date:"d/m/Y H:i"|default:"—" }}</p>
+
+    <p>
+        Ημερομηνία εισόδου:
+        {{ work_order.entry_date|date:"d/m/Y H:i" }}
+    </p>
+
+    <p>
+        Ημερομηνία εξόδου:
+        {{ work_order.exit_date|date:"d/m/Y H:i"|default:"—" }}
+    </p>
+
     <p>Χιλιόμετρα: {{ work_order.odometer_km }}</p>
-    <p>Αιτιολογία χιλιομέτρων: {{ work_order.odometer_reason|default:"—" }}</p>
+
+    <p>
+        Αιτιολογία χιλιομέτρων:
+        {{ work_order.odometer_reason|default:"—" }}
+    </p>
+
     <p>Παράπονο πελάτη: {{ work_order.customer_complaint }}</p>
+
     <p>Διάγνωση: {{ work_order.diagnosis|default:"—" }}</p>
-    <p>Είδος παραστατικού: {{ work_order.get_document_kind_display|default:work_order.document_kind|default:"—" }}</p>
-    <p>Αριθμός παραστατικού: {{ work_order.document_number|default:"—" }}</p>
+
+    <p>
+        Είδος παραστατικού:
+        {{ work_order.get_document_kind_display|default:work_order.document_kind|default:"—" }}
+    </p>
+
+    <p>
+        Αριθμός παραστατικού:
+        {{ work_order.document_number|default:"—" }}
+    </p>
 </div>
 
 <div class="print-section">
     <h2>Στοιχεία οχήματος</h2>
 
     <p>Όχημα: {{ work_order.vehicle }}</p>
+
     <p>VIN: {{ work_order.vehicle.vin }}</p>
 
     <p class="print-hide">
@@ -137,9 +212,20 @@
 <div class="print-section">
     <h2>Στοιχεία πελάτη</h2>
 
-    <p>Ονοματεπώνυμο: {{ work_order.vehicle.customer.full_name }}</p>
-    <p>Τηλέφωνο: {{ work_order.vehicle.customer.phone }}</p>
-    <p>Email: {{ work_order.vehicle.customer.email|default:"—" }}</p>
+    <p>
+        Ονοματεπώνυμο:
+        {{ work_order.vehicle.customer.full_name }}
+    </p>
+
+    <p>
+        Τηλέφωνο:
+        {{ work_order.vehicle.customer.phone }}
+    </p>
+
+    <p>
+        Email:
+        {{ work_order.vehicle.customer.email|default:"—" }}
+    </p>
 </div>
 
 {% if work_order.status == "PENDING" %}
@@ -156,58 +242,84 @@
         </div>
     {% endif %}
 
-    <div class="print-hide">
-        <p>
-            <a href="{% url 'add_work_order_part' work_order.work_order_id %}">
-                Προσθήκη ανταλλακτικού
-            </a>
-        </p>
+    {# Ενέργειες μηχανικού και γραμματείας #}
+    {% if not is_mechanic or is_participant %}
+        <div class="print-hide">
 
-        <p>
-            <a href="{% url 'add_labor_entry' work_order.work_order_id %}">
-                Καταχώριση εργατοωρών
-            </a>
-        </p>
-
-        {% if not is_mechanic %}
             <p>
-                <a href="{% url 'complete_work_order' work_order.work_order_id %}">
-                    Ολοκλήρωση δελτίου
+                <a href="{% url 'add_work_order_part' work_order.work_order_id %}">
+                    Προσθήκη ανταλλακτικού
                 </a>
             </p>
-        {% endif %}
 
-        {% if user.role == "OWNER" %}
             <p>
-                <a href="{% url 'cancel_work_order' work_order.work_order_id %}">
-                    Ακύρωση δελτίου
+                <a href="{% url 'add_labor_entry' work_order.work_order_id %}">
+                    Καταχώριση εργατοωρών
                 </a>
             </p>
-        {% endif %}
 
-        <h2>Εφαρμογή προτύπου Service</h2>
+            {% if is_mechanic %}
+                <p>
+                    <a href="{% url 'add_work_order_task' work_order.work_order_id %}">
+                        Προσθήκη δικής μου εργασίας
+                    </a>
+                </p>
+            {% endif %}
 
-        <form method="post">
-            {% csrf_token %}
-            <input type="hidden" name="action" value="apply_template">
+            {% if not is_mechanic %}
+                <p>
+                    <a href="{% url 'complete_work_order' work_order.work_order_id %}">
+                        Ολοκλήρωση δελτίου
+                    </a>
+                </p>
+            {% endif %}
 
-            <label for="template_id">Επιλογή προτύπου:</label>
+            {% if user.role == "OWNER" %}
+                <p>
+                    <a href="{% url 'cancel_work_order' work_order.work_order_id %}">
+                        Ακύρωση δελτίου
+                    </a>
+                </p>
+            {% endif %}
 
-            <select name="template_id" id="template_id" required>
-                <option value="">Επίλεξε πρότυπο</option>
+            {% if not is_mechanic or is_participant %}
+                <h2>Εφαρμογή προτύπου Service</h2>
 
-                {% for template in available_templates %}
-                    <option value="{{ template.template_id }}">
-                        {{ template.name }}
-                    </option>
-                {% empty %}
-                    <option value="" disabled>Δεν υπάρχουν ενεργά πρότυπα</option>
-                {% endfor %}
-            </select>
+                <form method="post">
+                    {% csrf_token %}
 
-            <button type="submit">Εφαρμογή προτύπου</button>
-        </form>
-    </div>
+                    <input
+                        type="hidden"
+                        name="action"
+                        value="apply_template"
+                    >
+
+                    <label for="template_id">
+                        Επιλογή προτύπου:
+                    </label>
+
+                    <select name="template_id" id="template_id" required>
+                        <option value="">Επίλεξε πρότυπο</option>
+
+                        {% for template in available_templates %}
+                            <option value="{{ template.template_id }}">
+                                {{ template.name }}
+                            </option>
+                        {% empty %}
+                            <option value="" disabled>
+                                Δεν υπάρχουν ενεργά πρότυπα
+                            </option>
+                        {% endfor %}
+                    </select>
+
+                    <button type="submit">
+                        Εφαρμογή προτύπου
+                    </button>
+                </form>
+            {% endif %}
+
+        </div>
+    {% endif %}
 
 {% endif %}
 
@@ -231,26 +343,39 @@
                 {{ task.get_status_display|default:task.status }}
 
                 — Μηχανικός:
+
                 {% if task.mechanic %}
                     {{ task.mechanic.full_name }}
+
                 {% elif task.mechanic_name_snapshot %}
                     <del>{{ task.mechanic_name_snapshot }}</del>
                     <small>(Διαγραμμένος λογαριασμός)</small>
+
                 {% else %}
                     Δεν έχει οριστεί
                 {% endif %}
 
-                {% if is_mechanic and work_order.status == "PENDING" and task.status == "PENDING" %}
-                    <form method="post" class="print-hide" style="display:inline;">
+                {# Ο μηχανικός ολοκληρώνει μόνο δική του εργασία #}
+                {% if is_mechanic and work_order.status == "PENDING" and task.status == "PENDING" and task.mechanic_id == user.user_id %}
+                    <form
+                        method="post"
+                        class="print-hide"
+                        style="display:inline;"
+                    >
                         {% csrf_token %}
+
                         <input
                             type="hidden"
                             name="task_id"
                             value="{{ task.work_order_task_id }}"
                         >
-                        <button type="submit">Ολοκλήρωση εργασίας</button>
+
+                        <button type="submit">
+                            Ολοκλήρωση εργασίας
+                        </button>
                     </form>
                 {% endif %}
+
             </li>
         {% empty %}
             <li>Δεν υπάρχουν εργασίες.</li>
@@ -285,11 +410,14 @@
                     {{ entry.description }}
                     — {{ entry.hours }} ώρες
                     — Μηχανικός:
+
                     {% if entry.mechanic %}
                         {{ entry.mechanic.full_name }}
+
                     {% elif entry.mechanic_name_snapshot %}
                         <del>{{ entry.mechanic_name_snapshot }}</del>
                         <small>(Διαγραμμένος λογαριασμός)</small>
+
                     {% else %}
                         —
                     {% endif %}
@@ -345,6 +473,7 @@
 </div>
 
 <div class="print-hide">
+
     {% if work_order.status == "PENDING" %}
         <p>
             <a href="{% url 'upload_work_order_photo' work_order.work_order_id %}">
@@ -364,7 +493,32 @@
             Επιστροφή στην αρχική
         </a>
     </p>
+
 </div>
+
+<script>
+    function openWorkOrderEmail(button) {
+        const email = button.dataset.email;
+        const workOrderId = button.dataset.workOrder;
+
+        const subject = `Δελτίο εργασίας #${workOrderId}`;
+
+        const body =
+            "Καλησπέρα σας,\n\n" +
+            `Σας αποστέλλουμε το δελτίο εργασίας #${workOrderId}.\n\n` +
+            "Παρακαλούμε βρείτε συνημμένο το σχετικό PDF.\n\n" +
+            "Με εκτίμηση,\n" +
+            "Συνεργείο";
+
+        const protonUrl =
+            "https://mail.proton.me/u/0/inbox?compose=1" +
+            `&to=${encodeURIComponent(email)}` +
+            `&subject=${encodeURIComponent(subject)}` +
+            `&body=${encodeURIComponent(body)}`;
+
+        window.open(protonUrl, "_blank");
+    }
+</script>
 
 </body>
 </html>

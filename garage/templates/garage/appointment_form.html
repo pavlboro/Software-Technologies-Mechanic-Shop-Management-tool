@@ -1,0 +1,25 @@
+
+<!DOCTYPE html>
+<html lang="el">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Νέο ραντεβού</title>
+</head>
+<body>
+
+    {% include "garage/navbar.html" %}
+
+    <h1>Νέο ραντεβού</h1>
+
+    <form method="POST">
+        {% csrf_token %}
+        {{ form.as_p }}
+
+        <button type="submit">Αποθήκευση ραντεβού</button>
+    </form>
+
+    <a href="{% url 'appointment_list' %}">Επιστροφή στα ραντεβού</a>
+
+</body>
+</html>

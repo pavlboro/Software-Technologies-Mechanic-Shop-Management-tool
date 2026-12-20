@@ -1,0 +1,52 @@
+
+<!DOCTYPE html>
+<html lang="el">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ραντεβού</title>
+</head>
+<body>
+
+    {% include "garage/navbar.html" %}
+
+    <h1>Ραντεβού</h1>
+
+    <a href="{% url 'create_appointment' %}">Νέο ραντεβού</a>
+
+    <table border="1" cellpadding="8">
+        <thead>
+            <tr>
+                <th>Όχημα</th>
+                <th>Ημερομηνία</th>
+                <th>Αναμενόμενη ολοκλήρωση</th>
+                <th>Περιγραφή</th>
+                <th>Κατάσταση</th>
+            </tr>
+        </thead>
+
+        <tbody>
+            {% for appointment in appointments %}
+                <tr>
+                    <td>{{ appointment.vehicle }}</td>
+                    <td>{{ appointment.scheduled_at|date:"d/m/Y H:i" }}</td>
+                    <td>
+                        {% if appointment.expected_end %}
+                            {{ appointment.expected_end|date:"d/m/Y H:i" }}
+                        {% else %}
+                            —
+                        {% endif %}
+                    </td>
+                    <td>{{ appointment.description|default:"—" }}</td>
+                    <td>{{ appointment.get_status_display|default:appointment.status }}</td>
+                </tr>
+            {% empty %}
+                <tr>
+                    <td colspan="5">Δεν υπάρχουν καταχωρισμένα ραντεβού.</td>
+                </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+
+</body>
+</html>

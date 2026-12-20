@@ -1,0 +1,29 @@
+
+<!DOCTYPE html>
+<html lang="el">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Νέα συμβατότητα ανταλλακτικού</title>
+</head>
+<body>
+
+    {% include "garage/navbar.html" %}
+
+    <h1>Νέα συμβατότητα ανταλλακτικού</h1>
+
+    <form method="POST">
+        {% csrf_token %}
+        {{ form.as_p }}
+
+        <button type="submit">Αποθήκευση</button>
+    </form>
+
+    <p>
+        <a href="{% url 'part_compatibility_list' %}">
+            Επιστροφή στις συμβατότητες
+        </a>
+    </p>
+
+</body>
+</html>

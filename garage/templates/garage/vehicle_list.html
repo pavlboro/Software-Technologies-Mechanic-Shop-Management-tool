@@ -1,0 +1,93 @@
+{% include "garage/navbar.html" %}
+
+<h1>Οχήματα</h1>
+
+<form method="get">
+    <label for="search">Αναζήτηση οχήματος:</label>
+
+    <input
+        type="text"
+        id="search"
+        name="search"
+        value="{{ search }}"
+        placeholder="Πινακίδα, VIN, μάρκα, μοντέλο ή πελάτης"
+    >
+
+    {% if customer_id %}
+        <input
+            type="hidden"
+            name="customer_id"
+            value="{{ customer_id }}"
+        >
+    {% endif %}
+
+    <button type="submit">Αναζήτηση</button>
+
+    {% if search or customer_id %}
+        <a href="{% url 'vehicle_list' %}">
+            Καθαρισμός
+        </a>
+    {% endif %}
+</form>
+
+<p>
+    <a href="{% url 'create_vehicle' %}">
+        Νέο όχημα
+    </a>
+</p>
+
+<table border="1" cellpadding="8" cellspacing="0">
+    <thead>
+        <tr>
+            <th>Κωδικός</th>
+            <th>Πινακίδα</th>
+            <th>VIN</th>
+            <th>Μάρκα</th>
+            <th>Μοντέλο</th>
+            <th>Πελάτης</th>
+            <th>Καύσιμο</th>
+            <th>Κυβισμός</th>
+            <th>Ενέργειες</th>
+        </tr>
+    </thead>
+
+    <tbody>
+        {% for vehicle in vehicles %}
+            <tr>
+                <td>{{ vehicle.vehicle_id }}</td>
+
+                <td>
+                    <a href="{% url 'vehicle_history' vehicle.vehicle_id %}">
+                        {{ vehicle.registration_no }}
+                    </a>
+                </td>
+
+                <td>{{ vehicle.vin }}</td>
+                <td>{{ vehicle.make }}</td>
+                <td>{{ vehicle.model }}</td>
+                <td>{{ vehicle.customer.full_name }}</td>
+                <td>{{ vehicle.get_fuel_display|default:vehicle.fuel }}</td>
+                <td>{{ vehicle.engine_cc }}</td>
+
+                <td>
+                    <a href="{% url 'edit_vehicle' vehicle.vehicle_id %}">
+                        Επεξεργασία
+                    </a>
+
+                    |
+
+                    <a href="{% url 'vehicle_history' vehicle.vehicle_id %}">
+                        Ιστορικό
+                    </a>
+                </td>
+            </tr>
+
+        {% empty %}
+            <tr>
+                <td colspan="9">
+                    Δεν βρέθηκαν οχήματα.
+                </td>
+            </tr>
+        {% endfor %}
+    </tbody>
+</table>

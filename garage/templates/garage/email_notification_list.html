@@ -1,0 +1,62 @@
+
+<!DOCTYPE html>
+<html lang="el">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ιστορικό email</title>
+</head>
+<body>
+
+    {% include "garage/navbar.html" %}
+
+    <h1>Ιστορικό email</h1>
+
+    <a href="{% url 'create_email_notification' %}">
+        Νέο email
+    </a>
+
+    <table border="1" cellpadding="8">
+        <thead>
+            <tr>
+                <th>Ημερομηνία</th>
+                <th>Πελάτης</th>
+                <th>Παραλήπτης</th>
+                <th>Θέμα</th>
+                <th>Κατάσταση</th>
+                <th>Αποστολή</th>
+                <th>Σφάλμα</th>
+            </tr>
+        </thead>
+
+        <tbody>
+            {% for notification in notifications %}
+                <tr>
+                    <td>{{ notification.created_at|date:"d/m/Y H:i" }}</td>
+                    <td>{{ notification.customer.full_name }}</td>
+                    <td>{{ notification.recipient_email }}</td>
+                    <td>{{ notification.subject }}</td>
+                    <td>{{ notification.status }}</td>
+                    <td>
+                        {% if notification.status == "FAILED" %}
+                            <form method="POST"
+                                  action="{% url 'resend_email_notification' notification.notification_id %}">
+                                {% csrf_token %}
+                                <button type="submit">Επαναποστολή</button>
+                            </form>
+                        {% else %}
+                            —
+                        {% endif %}
+                    </td>
+                    <td>{{ notification.error_message|default:"—" }}</td>
+                </tr>
+            {% empty %}
+                <tr>
+                    <td colspan="7">Δεν υπάρχουν ειδοποιήσεις.</td>
+                </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+
+</body>
+</html>

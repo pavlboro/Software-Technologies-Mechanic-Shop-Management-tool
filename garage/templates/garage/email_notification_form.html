@@ -1,0 +1,27 @@
+
+<!DOCTYPE html>
+<html lang="el">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Νέο email</title>
+</head>
+<body>
+
+    {% include "garage/navbar.html" %}
+
+    <h1>Αποστολή email</h1>
+
+    <form method="POST">
+        {% csrf_token %}
+        {{ form.as_p }}
+
+        <button type="submit">Αποστολή</button>
+    </form>
+
+    <a href="{% url 'email_notification_list' %}">
+        Επιστροφή στο ιστορικό
+    </a>
+
+</body>
+</html>

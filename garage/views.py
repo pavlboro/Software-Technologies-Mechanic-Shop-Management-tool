@@ -2,6 +2,7 @@
 import csv
 import io
 import os
+from django import forms
 from django.conf import settings
 from decimal import Decimal, InvalidOperation
 from django.shortcuts import (render,redirect,get_object_or_404,)
@@ -10,15 +11,20 @@ from django.http import HttpResponseForbidden
 from django.contrib.auth import authenticate, login, logout
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
+from django.db import transaction, connection
 from django.db.models import Q, Prefetch
 from django.core.files.storage import default_storage
 from django.core.files.base import ContentFile
+from django.core.mail import send_mail
 from django.utils.timezone import now
 from .models import (WorkOrders,WorkOrderTasks,Parts,WorkOrderParts,LaborEntries,Vehicles,
-    ServiceTemplates,ServiceTemplateTasks,ServiceTemplateParts,AppUsers,CsvImportBatches,WorkOrderPhotos,WorkshopSettings,)
+    ServiceTemplates,ServiceTemplateTasks,ServiceTemplateParts,AppUsers,CsvImportBatches,
+    WorkOrderPhotos,WorkshopSettings,WorkOrderMechanics,Appointments,EmailNotifications,PartCompatibility,
+    Customers,DocumentSequences)
 from .forms import (WorkOrderForm,CustomerForm,VehicleForm,WorkOrderTaskForm,WorkOrderDiagnosisForm,
     WorkOrderPartForm,PartsImportForm,LaborEntryForm,MechanicForm,WorkOrderCompletionForm,WorkOrderCancellationForm,
-    ReceptionistForm,ServiceTemplateForm,ServiceTemplateTaskForm,ServiceTemplatePartForm,AppUserEditForm,WorkOrderPhotoForm,WorkshopSettingsForm,)
+    ReceptionistForm,ServiceTemplateForm,ServiceTemplateTaskForm,ServiceTemplatePartForm,AppUserEditForm,
+    WorkOrderPhotoForm,WorkshopSettingsForm,AppointmentForm,EmailNotificationForm,PartCompatibilityForm,)
 
 def workshop_settings_view(request):
     if (
@@ -321,10 +327,13 @@ def add_labor_entry(request, work_order_id):
 
 
 def add_work_order_task(request, work_order_id):
-    if (
-        not request.user.is_authenticated
-        or request.user.role not in ["OWNER", "RECEPTIONIST"]
-    ):
+    if not request.user.is_authenticated:
+        return redirect("user_login")
+
+    role = request.user.role
+    is_mechanic = role == "MECHANIC"
+
+    if role not in ["OWNER", "RECEPTIONIST", "MECHANIC"]:
         return HttpResponseForbidden(
             "Δεν έχεις δικαίωμα προσθήκης εργασιών."
         )
@@ -335,36 +344,58 @@ def add_work_order_task(request, work_order_id):
     )
 
     if work_order.status != "PENDING":
-        return redirect(
-            "edit_work_order_diagnosis",
-            work_order_id=work_order_id
+        return HttpResponseForbidden(
+            "Το δελτίο εργασίας δεν είναι πλέον εκκρεμές."
         )
+
+    if is_mechanic:
+        is_participant = WorkOrderMechanics.objects.filter(
+            work_order=work_order,
+            mechanic=request.user
+        ).exists()
+
+        if not is_participant:
+            return HttpResponseForbidden(
+                "Πρέπει πρώτα να δηλώσεις συμμετοχή στο δελτίο."
+            )
 
     if request.method == "POST":
         form = WorkOrderTaskForm(request.POST)
-
-        if form.is_valid():
-            task = form.save(commit=False)
-            task.work_order = work_order
-            task.status = "PENDING"
-            task.created_at = timezone.now()
-            task.updated_at = timezone.now()
-
-            if task.mechanic:
-                task.mechanic_name_snapshot = task.mechanic.full_name
-
-            task.save()
-
-            return redirect(
-                "add_work_order_task",
-                work_order_id=work_order_id
-            )
     else:
         form = WorkOrderTaskForm()
 
+    # Ο μηχανικός δεν επιλέγει τεχνικό.
+    # Η εργασία ανατίθεται υποχρεωτικά στον ίδιο.
+    if is_mechanic:
+        form.fields["mechanic"].widget = forms.HiddenInput()
+        form.fields["mechanic"].initial = request.user.user_id
+
+    if request.method == "POST" and form.is_valid():
+        task = form.save(commit=False)
+
+        task.work_order = work_order
+        task.status = "PENDING"
+        task.created_at = timezone.now()
+        task.updated_at = timezone.now()
+
+        if is_mechanic:
+            task.mechanic = request.user
+
+        if task.mechanic:
+            task.mechanic_name_snapshot = (
+                task.mechanic.full_name
+            )
+
+        task.save()
+
+        return redirect(
+            "view_work_order",
+            work_order_id=work_order_id
+        )
+
     tasks = WorkOrderTasks.objects.filter(
         work_order=work_order
-    )
+    ).select_related("mechanic")
 
     return render(
         request,
@@ -401,6 +432,46 @@ def create_customer(request):
 
     return render(request, "garage/customer_form.html", {"form": form})
 
+def edit_customer(request, customer_id):
+    if not request.user.is_authenticated:
+        return redirect("user_login")
+
+    if request.user.role not in ["OWNER", "RECEPTIONIST"]:
+        return HttpResponseForbidden(
+            "Δεν έχεις δικαίωμα επεξεργασίας πελατών."
+        )
+
+    customer = get_object_or_404(
+        Customers,
+        customer_id=customer_id
+    )
+
+    if request.method == "POST":
+        form = CustomerForm(
+            request.POST,
+            instance=customer
+        )
+
+        if form.is_valid():
+            customer = form.save(commit=False)
+            customer.updated_at = timezone.now()
+            customer.save()
+
+            return redirect("customer_list")
+
+    else:
+        form = CustomerForm(instance=customer)
+
+    return render(
+        request,
+        "garage/customer_form.html",
+        {
+            "form": form,
+            "editing": True,
+            "customer": customer,
+        }
+    )
+
 
 def create_vehicle(request):
     if (
@@ -426,7 +497,45 @@ def create_vehicle(request):
 
     return render(request, "garage/vehicle_form.html", {"form": form})
 
+def edit_vehicle(request, vehicle_id):
+    if not request.user.is_authenticated:
+        return redirect("user_login")
 
+    if request.user.role not in ["OWNER", "RECEPTIONIST"]:
+        return HttpResponseForbidden(
+            "Δεν έχεις δικαίωμα επεξεργασίας οχημάτων."
+        )
+
+    vehicle = get_object_or_404(
+        Vehicles,
+        vehicle_id=vehicle_id
+    )
+
+    if request.method == "POST":
+        form = VehicleForm(
+            request.POST,
+            instance=vehicle
+        )
+
+        if form.is_valid():
+            vehicle = form.save(commit=False)
+            vehicle.updated_at = timezone.now()
+            vehicle.save()
+
+            return redirect("vehicle_list")
+
+    else:
+        form = VehicleForm(instance=vehicle)
+
+    return render(
+        request,
+        "garage/vehicle_form.html",
+        {
+            "form": form,
+            "editing": True,
+            "vehicle": vehicle,
+        }
+    )
 
 
 def create_work_order(request):
@@ -895,8 +1004,69 @@ def add_work_order_part(request, work_order_id):
         }
     )
 
+def generate_document_number(document_kind, document_year):
+    prefixes = {
+        "RECEIPT": "ΑΠΥ",
+        "INVOICE": "ΤΠΥ",
+        "CREDIT_NOTE": "ΠΤ",
+        "OTHER": "ΑΛΛΟ",
+    }
 
+    prefix = prefixes.get(document_kind)
 
+    if not prefix:
+        raise ValueError("Μη έγκυρος τύπος παραστατικού.")
+
+    with transaction.atomic():
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """
+                INSERT INTO document_sequences
+                    (document_kind, document_year, last_number)
+                VALUES (%s, %s, 1)
+                ON CONFLICT (document_kind, document_year)
+                DO UPDATE SET
+                    last_number = document_sequences.last_number + 1
+                RETURNING last_number
+                """,
+                [document_kind, document_year],
+            )
+
+            next_number = cursor.fetchone()[0]
+
+    return f"{prefix}-{document_year}-{next_number:04d}"
+
+def generate_document_number(document_kind, document_year):
+    prefixes = {
+        "RECEIPT": "ΑΠΥ",
+        "INVOICE": "ΤΠΥ",
+        "CREDIT_NOTE": "ΠΤ",
+        "OTHER": "ΑΛΛΟ",
+    }
+
+    prefix = prefixes.get(document_kind)
+
+    if not prefix:
+        raise ValueError("Μη έγκυρος τύπος παραστατικού.")
+
+    with transaction.atomic():
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """
+                INSERT INTO document_sequences
+                    (document_kind, document_year, last_number)
+                VALUES (%s, %s, 1)
+                ON CONFLICT (document_kind, document_year)
+                DO UPDATE SET
+                    last_number = document_sequences.last_number + 1
+                RETURNING last_number
+                """,
+                [document_kind, document_year],
+            )
+
+            next_number = cursor.fetchone()[0]
+
+    return f"{prefix}-{document_year}-{next_number:04d}"
 
 def complete_work_order(request, work_order_id):
     if (
@@ -915,7 +1085,6 @@ def complete_work_order(request, work_order_id):
     if work_order.status != "PENDING":
         return redirect("work_order_list")
 
-    # Έλεγχος για εκκρεμείς εργασίες.
     pending_tasks = WorkOrderTasks.objects.filter(
         work_order=work_order,
         status="PENDING"
@@ -940,10 +1109,35 @@ def complete_work_order(request, work_order_id):
         )
 
         if form.is_valid():
-            work_order = form.save(commit=False)
-            work_order.status = "COMPLETED"
-            work_order.updated_at = timezone.now()
-            work_order.save()
+            exit_date = form.cleaned_data["exit_date"]
+            document_kind = form.cleaned_data["document_kind"]
+            document_year = timezone.localtime(exit_date).year
+
+            with transaction.atomic():
+                document_number = generate_document_number(
+                    document_kind,
+                    document_year
+                )
+
+                if not document_number:
+                    raise ValueError(
+                        "Δεν δημιουργήθηκε αριθμός παραστατικού."
+                    )
+
+                work_order = form.save(commit=False)
+
+                work_order.exit_date = exit_date
+                work_order.document_kind = document_kind
+                work_order.document_number = document_number
+                work_order.status = "COMPLETED"
+                work_order.updated_at = timezone.now()
+
+                print(
+                    "GENERATED DOCUMENT NUMBER:",
+                    work_order.document_number
+                )
+
+                work_order.save()
 
             return redirect("work_order_list")
 
@@ -963,7 +1157,6 @@ def complete_work_order(request, work_order_id):
             "work_order": work_order,
         }
     )
-
 
 
 def cancel_work_order(request, work_order_id):
@@ -1014,10 +1207,6 @@ def cancel_work_order(request, work_order_id):
     )
 
 
-
-
-
-
 def view_work_order(request, work_order_id):
     if not request.user.is_authenticated:
         return redirect("user_login")
@@ -1032,10 +1221,53 @@ def view_work_order(request, work_order_id):
 
     is_mechanic = request.user.role == "MECHANIC"
 
-    # Εφαρμογή προτύπου Service
-    if request.method == "POST" and request.POST.get("action") == "apply_template":
+    # Έλεγχος συμμετοχής μηχανικού
+    is_participant = False
 
-        if request.user.role not in ["OWNER", "RECEPTIONIST", "MECHANIC"]:
+    if is_mechanic:
+        is_participant = WorkOrderMechanics.objects.filter(
+            work_order=work_order,
+            mechanic=request.user
+        ).exists()
+
+    # Συμμετοχή μηχανικού στο δελτίο
+    if (
+        request.method == "POST"
+        and request.POST.get("action") == "join_work_order"
+    ):
+        if not is_mechanic:
+            return HttpResponseForbidden(
+                "Μόνο οι μηχανικοί μπορούν να δηλώσουν συμμετοχή."
+            )
+
+        if work_order.status != "PENDING":
+            return HttpResponseForbidden(
+                "Δεν μπορείς να συμμετάσχεις σε μη εκκρεμές δελτίο."
+            )
+
+        WorkOrderMechanics.objects.get_or_create(
+            work_order=work_order,
+            mechanic=request.user
+        )
+
+        messages.success(
+            request,
+            "Η συμμετοχή σου στο δελτίο καταχωρίστηκε."
+        )
+
+        return redirect(
+            "view_work_order",
+            work_order_id=work_order_id
+        )
+
+    # Εφαρμογή προτύπου Service
+    if (
+        request.method == "POST"
+        and request.POST.get("action") == "apply_template"
+    ):
+        if request.user.role not in [
+            "OWNER", "RECEPTIONIST", "MECHANIC"
+        ]:
             return HttpResponseForbidden(
                 "Δεν έχεις δικαίωμα εφαρμογής προτύπων."
             )
@@ -1045,19 +1277,14 @@ def view_work_order(request, work_order_id):
                 "Το δελτίο εργασίας δεν είναι πλέον εκκρεμές."
             )
 
-        # Ο μηχανικός πρέπει να έχει ήδη ανάθεση στο δελτίο.
-        if is_mechanic:
-            has_assignment = WorkOrderTasks.objects.filter(
-                work_order=work_order,
-                mechanic=request.user
-            ).exists()
+        if is_mechanic and not is_participant:
+            return HttpResponseForbidden(
+                "Πρέπει πρώτα να δηλώσεις συμμετοχή στο δελτίο."
+            )
 
-            if not has_assignment:
-                return HttpResponseForbidden(
-                    "Δεν έχεις πρόσβαση σε αυτό το δελτίο εργασίας."
-                )
-
-        template_id = request.POST.get("template_id", "").strip()
+        template_id = request.POST.get(
+            "template_id", ""
+        ).strip()
 
         if not template_id.isdigit():
             messages.error(request, "Επίλεξε έγκυρο πρότυπο.")
@@ -1127,10 +1354,14 @@ def view_work_order(request, work_order_id):
 
     # Ολοκλήρωση μεμονωμένης εργασίας από μηχανικό
     if request.method == "POST":
-
         if not is_mechanic:
             return HttpResponseForbidden(
                 "Δεν έχεις δικαίωμα ολοκλήρωσης εργασιών."
+            )
+
+        if not is_participant:
+            return HttpResponseForbidden(
+                "Δεν έχεις δηλώσει συμμετοχή στο δελτίο."
             )
 
         if work_order.status != "PENDING":
@@ -1177,25 +1408,26 @@ def view_work_order(request, work_order_id):
         "work_order_photos": work_order_photos,
         "MEDIA_URL": settings.MEDIA_URL,
         "is_mechanic": is_mechanic,
+        "is_participant": is_participant,
+        "can_join_work_order": (
+            is_mechanic
+            and not is_participant
+            and work_order.status == "PENDING"
+        ),
         "available_templates": available_templates,
     }
 
     # Προβολή από μηχανικό
     if is_mechanic:
 
-        has_assignment = WorkOrderTasks.objects.filter(
-            work_order=work_order,
-            mechanic=request.user
-        ).exists()
-
-        if not has_assignment:
+        if not is_participant and work_order.status != "PENDING":
             return HttpResponseForbidden(
                 "Δεν έχεις πρόσβαση σε αυτό το δελτίο εργασίας."
             )
 
+        # Ο μηχανικός βλέπει όλες τις εργασίες ως ιστορικό.
         tasks = WorkOrderTasks.objects.filter(
-            work_order=work_order,
-            mechanic=request.user
+            work_order=work_order
         ).select_related("mechanic")
 
         common_context.update({
@@ -1855,3 +2087,469 @@ def upload_work_order_photo(request, work_order_id):
             "work_order": work_order,
         }
     )
+
+def appointment_list(request):
+    if not request.user.is_authenticated:
+        return redirect("user_login")
+
+    if request.user.role not in ["OWNER", "RECEPTIONIST"]:
+        return HttpResponseForbidden(
+            "Δεν έχεις δικαίωμα πρόσβασης στα ραντεβού."
+        )
+
+    appointments = (
+        Appointments.objects
+        .select_related("vehicle", "created_by")
+        .order_by("scheduled_at")
+    )
+
+    return render(
+        request,
+        "garage/appointment_list.html",
+        {"appointments": appointments},
+    )
+
+
+def create_appointment(request):
+    if (
+        not request.user.is_authenticated
+        or request.user.role not in ["OWNER", "RECEPTIONIST"]
+    ):
+        return HttpResponseForbidden(
+            "Δεν έχεις δικαίωμα δημιουργίας ραντεβού."
+        )
+
+    if request.method == "POST":
+        form = AppointmentForm(request.POST)
+
+        if form.is_valid():
+            appointment = form.save(commit=False)
+            appointment.created_by = request.user
+            appointment.status = "SCHEDULED"
+            appointment.created_at = timezone.now()
+            appointment.save()
+
+            return redirect("appointment_list")
+
+    else:
+        form = AppointmentForm()
+
+    return render(
+        request,
+        "garage/appointment_form.html",
+        {"form": form},
+    )
+
+
+def _send_email_notification(notification):
+    try:
+        result = send_mail(
+            subject=notification.subject,
+            message=notification.body,
+            from_email=None,
+            recipient_list=[notification.recipient_email],
+            fail_silently=False,
+        )
+
+        if result == 0:
+            raise Exception("Το Django δεν επιβεβαίωσε την αποστολή.")
+
+        notification.status = "SENT"
+        notification.sent_at = timezone.now()
+        notification.error_message = None
+
+    except Exception as error:
+        notification.status = "FAILED"
+        notification.sent_at = None
+        notification.error_message = str(error)
+
+    notification.save()
+
+
+def email_notification_list(request):
+    if not request.user.is_authenticated:
+        return redirect("user_login")
+
+    if request.user.role not in ["OWNER", "RECEPTIONIST"]:
+        return HttpResponseForbidden(
+            "Δεν έχεις δικαίωμα πρόσβασης στο ιστορικό email."
+        )
+
+    notifications = (
+        EmailNotifications.objects
+        .select_related("customer", "work_order", "appointment")
+        .order_by("-created_at")
+    )
+
+    return render(
+        request,
+        "garage/email_notification_list.html",
+        {"notifications": notifications},
+    )
+
+
+def create_email_notification(request):
+    if not request.user.is_authenticated:
+        return redirect("user_login")
+
+    if request.user.role not in ["OWNER", "RECEPTIONIST"]:
+        return HttpResponseForbidden(
+            "Δεν έχεις δικαίωμα αποστολής email."
+        )
+
+    if request.method == "POST":
+        form = EmailNotificationForm(request.POST)
+
+        if form.is_valid():
+            notification = form.save(commit=False)
+            notification.status = "PENDING"
+            notification.scheduled_at = timezone.now()
+            notification.created_at = timezone.now()
+            notification.save()
+
+            _send_email_notification(notification)
+
+            return redirect("email_notification_list")
+
+    else:
+        form = EmailNotificationForm()
+
+    return render(
+        request,
+        "garage/email_notification_form.html",
+        {"form": form},
+    )
+
+
+def resend_email_notification(request, notification_id):
+    if not request.user.is_authenticated:
+        return redirect("user_login")
+
+    if request.user.role not in ["OWNER", "RECEPTIONIST"]:
+        return HttpResponseForbidden(
+            "Δεν έχεις δικαίωμα επαναποστολής email."
+        )
+
+    if request.method != "POST":
+        return HttpResponseForbidden("Μη επιτρεπτή μέθοδος.")
+
+    original = get_object_or_404(
+        EmailNotifications,
+        notification_id=notification_id,
+    )
+
+    notification = EmailNotifications.objects.create(
+        customer=original.customer,
+        work_order=original.work_order,
+        appointment=original.appointment,
+        recipient_email=original.recipient_email,
+        subject=original.subject,
+        body=original.body,
+        status="PENDING",
+        scheduled_at=timezone.now(),
+        created_at=timezone.now(),
+    )
+
+    _send_email_notification(notification)
+
+    return redirect("email_notification_list")
+
+
+def part_compatibility_list(request):
+    if not request.user.is_authenticated:
+        return redirect("user_login")
+
+    if request.user.role not in ["OWNER", "RECEPTIONIST"]:
+        return HttpResponseForbidden(
+            "Δεν έχεις δικαίωμα διαχείρισης συμβατότητας ανταλλακτικών."
+        )
+
+    compatibilities = (
+        PartCompatibility.objects
+        .select_related("part")
+        .order_by("make", "model", "part__description")
+    )
+
+    return render(
+        request,
+        "garage/part_compatibility_list.html",
+        {"compatibilities": compatibilities},
+    )
+
+
+def create_part_compatibility(request):
+    if not request.user.is_authenticated:
+        return redirect("user_login")
+
+    if request.user.role not in ["OWNER", "RECEPTIONIST"]:
+        return HttpResponseForbidden(
+            "Δεν έχεις δικαίωμα προσθήκης συμβατότητας."
+        )
+
+    if request.method == "POST":
+        form = PartCompatibilityForm(request.POST)
+
+        if form.is_valid():
+            form.save()
+            return redirect("part_compatibility_list")
+    else:
+        form = PartCompatibilityForm()
+
+    return render(
+        request,
+        "garage/part_compatibility_form.html",
+        {"form": form},
+    )
+
+def import_part_compatibilities_csv(request):
+    if not request.user.is_authenticated:
+        return redirect("user_login")
+
+    if request.user.role not in ["OWNER", "RECEPTIONIST"]:
+        return HttpResponseForbidden(
+            "Δεν έχεις δικαίωμα εισαγωγής συμβατοτήτων."
+        )
+
+    if request.method == "POST":
+        form = PartsImportForm(request.POST, request.FILES)
+
+        if form.is_valid():
+            uploaded_file = form.cleaned_data["file"]
+
+            try:
+                content = uploaded_file.read().decode("utf-8-sig")
+                reader = csv.DictReader(io.StringIO(content))
+
+                required_columns = {
+                    "part_code",
+                    "make",
+                    "model",
+                }
+
+                if not reader.fieldnames or not required_columns.issubset(
+                    set(reader.fieldnames)
+                ):
+                    form.add_error(
+                        "file",
+                        "Το CSV πρέπει να περιέχει τις στήλες: "
+                        "part_code, make, model."
+                    )
+
+                else:
+                    rows_read = 0
+                    rows_inserted = 0
+                    rows_skipped = 0
+                    rows_failed = 0
+                    errors = []
+
+                    for line_number, row in enumerate(reader, start=2):
+                        if not any(
+                            value and value.strip()
+                            for value in row.values()
+                            if isinstance(value, str)
+                        ):
+                            continue
+
+                        rows_read += 1
+
+                        try:
+                            part_code = (
+                                row["part_code"] or ""
+                            ).strip()
+
+                            make = (
+                                row["make"] or ""
+                            ).strip()
+
+                            model = (
+                                row["model"] or ""
+                            ).strip()
+
+                            if not part_code:
+                                raise ValueError(
+                                    "Λείπει ο κωδικός ανταλλακτικού."
+                                )
+
+                            if not make or len(make) > 40:
+                                raise ValueError(
+                                    "Μη έγκυρη μάρκα οχήματος."
+                                )
+
+                            if not model or len(model) > 50:
+                                raise ValueError(
+                                    "Μη έγκυρο μοντέλο οχήματος."
+                                )
+
+                            part = Parts.objects.filter(
+                                part_code=part_code
+                            ).first()
+
+                            if not part:
+                                raise ValueError(
+                                    f"Δεν βρέθηκε ανταλλακτικό "
+                                    f"με κωδικό {part_code}."
+                                )
+
+                            existing = PartCompatibility.objects.filter(
+                                part=part,
+                                make__iexact=make,
+                                model__iexact=model,
+                            ).exists()
+
+                            if existing:
+                                rows_skipped += 1
+                                continue
+
+                            PartCompatibility.objects.create(
+                                part=part,
+                                make=make,
+                                model=model,
+                            )
+
+                            rows_inserted += 1
+
+                        except (ValueError, TypeError) as error:
+                            rows_failed += 1
+                            errors.append(
+                                f"Γραμμή {line_number}: {error}"
+                            )
+
+                    messages.success(
+                        request,
+                        f"Η εισαγωγή συμβατοτήτων ολοκληρώθηκε. "
+                        f"Νέες: {rows_inserted}, "
+                        f"Διπλότυπα: {rows_skipped}, "
+                        f"Αποτυχημένες: {rows_failed}."
+                    )
+
+                    if errors:
+                        messages.error(
+                            request,
+                            "\n".join(errors)
+                        )
+
+                    return redirect(
+                        "import_part_compatibilities_csv"
+                    )
+
+            except UnicodeDecodeError:
+                form.add_error(
+                    "file",
+                    "Το αρχείο πρέπει να έχει κωδικοποίηση UTF-8."
+                )
+
+    else:
+        form = PartsImportForm()
+
+    return render(
+        request,
+        "garage/part_compatibility_import.html",
+        {"form": form},
+    )
+
+
+def customer_list(request):
+    if not request.user.is_authenticated:
+        return redirect("user_login")
+
+    if request.user.role not in ["OWNER", "RECEPTIONIST"]:
+        return HttpResponseForbidden(
+            "Δεν έχεις δικαίωμα προβολής πελατών."
+        )
+
+    search = request.GET.get("search", "").strip()
+
+    customers = Customers.objects.all()
+
+    if search:
+        customers = customers.filter(
+            Q(full_name__icontains=search)
+            | Q(tax_number__icontains=search)
+            | Q(phone__icontains=search)
+            | Q(email__icontains=search)
+        )
+
+    customers = customers.order_by("full_name")
+
+    return render(
+        request,
+        "garage/customer_list.html",
+        {
+            "customers": customers,
+            "search": search,
+        }
+    )
+
+
+def vehicle_list(request):
+    if not request.user.is_authenticated:
+        return redirect("user_login")
+
+    if request.user.role not in ["OWNER", "RECEPTIONIST"]:
+        return HttpResponseForbidden(
+            "Δεν έχεις δικαίωμα προβολής οχημάτων."
+        )
+
+    search = request.GET.get("search", "").strip()
+    customer_id = request.GET.get("customer_id", "").strip()
+
+    vehicles = Vehicles.objects.select_related("customer")
+
+    if customer_id.isdigit():
+        vehicles = vehicles.filter(customer_id=int(customer_id))
+    else:
+        customer_id = ""
+
+    if search:
+        vehicles = vehicles.filter(
+            Q(registration_no__icontains=search)
+            | Q(vin__icontains=search)
+            | Q(make__icontains=search)
+            | Q(model__icontains=search)
+            | Q(customer__full_name__icontains=search)
+            | Q(customer__tax_number__icontains=search)
+        )
+
+    vehicles = vehicles.order_by("registration_no")
+
+    return render(
+        request,
+        "garage/vehicle_list.html",
+        {
+            "vehicles": vehicles,
+            "search": search,
+            "customer_id": customer_id,
+        }
+    )
+
+def generate_document_number(document_kind, document_year):
+    prefixes = {
+        "RECEIPT": "ΑΠΥ",
+        "INVOICE": "ΤΠΥ",
+        "CREDIT_NOTE": "ΠΤ",
+        "OTHER": "ΑΛΛΟ",
+    }
+
+    prefix = prefixes.get(document_kind)
+
+    if not prefix:
+        raise ValueError("Μη έγκυρος τύπος παραστατικού.")
+
+    with transaction.atomic():
+        sequence, created = DocumentSequences.objects.get_or_create(
+            document_kind=document_kind,
+            document_year=document_year,
+            defaults={"last_number": 0},
+        )
+
+        sequence = DocumentSequences.objects.select_for_update().get(
+            pk=sequence.pk
+        )
+
+        sequence.last_number += 1
+        sequence.save(update_fields=["last_number"])
+
+        return (
+            f"{prefix}-{document_year}-"
+            f"{sequence.last_number:04d}"
+        )

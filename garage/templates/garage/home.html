@@ -1,68 +1,109 @@
+<!DOCTYPE html>
+<html lang="el">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Αρχική</title>
+</head>
+<body>
 
-{% include "garage/navbar.html" %}
+    {% include "garage/navbar.html" %}
 
-<h1>Σύστημα Διαχείρισης Συνεργείου</h1>
+    <h1>Κεντρικό μενού συνεργείου</h1>
 
-<p>Επιλέξτε τη λειτουργία που θέλετε να χρησιμοποιήσετε.</p>
+    <h2>Γενικές λειτουργίες</h2>
 
-<hr>
+    <p>
+        <a href="{% url 'work_order_list' %}">
+            <button type="button">Προβολή δελτίων εργασίας</button>
+        </a>
+    </p>
 
-<h2>Δελτία εργασίας</h2>
+    {% if user.role == "OWNER" or user.role == "RECEPTIONIST" %}
 
-<p>
-    <a href="{% url 'work_order_list' %}">
-        <button type="button">Προβολή δελτίων εργασίας</button>
-    </a>
-</p>
+        <h2>Πελάτες και οχήματα</h2>
 
-{% if user.role == "OWNER" or user.role == "RECEPTIONIST" %}
-<p>
-    <a href="{% url 'create_work_order' %}">
-        <button type="button">Νέο δελτίο εργασίας</button>
-    </a>
-</p>
+        <p>
+            <a href="{% url 'customer_list' %}">
+                <button type="button">Προβολή πελατών</button>
+            </a>
 
-<hr>
+            <a href="{% url 'vehicle_list' %}">
+                <button type="button">Προβολή οχημάτων</button>
+            </a>
+        </p>
 
-<h2>Πελάτες και οχήματα</h2>
+        <p>
+            <a href="{% url 'create_customer' %}">
+                <button type="button">Νέος πελάτης</button>
+            </a>
 
-<p>
-    <a href="{% url 'create_customer' %}">
-        <button type="button">Νέος πελάτης</button>
-    </a>
-</p>
+            <a href="{% url 'create_vehicle' %}">
+                <button type="button">Νέο όχημα</button>
+            </a>
+        </p>
 
-<p>
-    <a href="{% url 'create_vehicle' %}">
-        <button type="button">Νέο όχημα</button>
-    </a>
-</p>
+        <h2>Δελτία και επικοινωνία</h2>
 
-<hr>
+        <p>
+            <a href="{% url 'create_work_order' %}">
+                <button type="button">Δημιουργία νέου δελτίου</button>
+            </a>
+        </p>
 
-<h2>Ανταλλακτικά</h2>
+        <p>
+            <a href="{% url 'appointment_list' %}">
+                <button type="button">Προβολή ραντεβού</button>
+            </a>
 
-<p>
-    <a href="{% url 'import_parts_csv' %}">
-        <button type="button">Εισαγωγή ανταλλακτικών από CSV</button>
-    </a>
-</p>
-{% endif %}
+            <a href="{% url 'create_appointment' %}">
+                <button type="button">Νέο ραντεβού</button>
+            </a>
+        </p>
 
-{% if user.role == "OWNER" %}
-<hr>
+        <p>
+            <a href="{% url 'email_notification_list' %}">
+                <button type="button">Ιστορικό email</button>
+            </a>
 
-<h2>Διαχείριση χρηστών</h2>
+            <a href="{% url 'create_email_notification' %}">
+                <button type="button">Αποστολή email</button>
+            </a>
+        </p>
 
-<p>
-    <a href="{% url 'create_mechanic' %}">
-        <button type="button">Δημιουργία μηχανικού</button>
-    </a>
-</p>
+    {% endif %}
 
-<p>
-    <a href="{% url 'create_receptionist' %}">
-        <button type="button">Δημιουργία γραμματείας</button>
-    </a>
-</p>
-{% endif %}
+    {% if user.role == "OWNER" %}
+
+        <h2>Διαχείριση συνεργείου</h2>
+
+        <p>
+            <a href="{% url 'user_list' %}">
+                <button type="button">Διαχείριση χρηστών</button>
+            </a>
+        </p>
+
+        <p>
+            <a href="{% url 'create_mechanic' %}">
+                <button type="button">Δημιουργία μηχανικού</button>
+            </a>
+
+            <a href="{% url 'create_receptionist' %}">
+                <button type="button">Δημιουργία γραμματείας</button>
+            </a>
+        </p>
+
+        <p>
+            <a href="{% url 'service_template_list' %}">
+                <button type="button">Πρότυπα Service</button>
+            </a>
+
+            <a href="{% url 'workshop_settings' %}">
+                <button type="button">Ρυθμίσεις συνεργείου</button>
+            </a>
+        </p>
+
+    {% endif %}
+
+</body>
+</html>

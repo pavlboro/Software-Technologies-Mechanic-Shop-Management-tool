@@ -135,3 +135,10 @@ MAILERS = {
 }
 
 AUTH_USER_MODEL = 'garage.AppUsers'
+
+# Email configuration for development
+MAILERS = {
+    "default": {
+        "BACKEND": "django.core.mail.backends.console.EmailBackend",
+    }
+}

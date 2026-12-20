@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="el">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Συμβατότητα ανταλλακτικών</title>
+</head>
+<body>
+
+    {% include "garage/navbar.html" %}
+
+    <h1>Συμβατότητα ανταλλακτικών</h1>
+
+    <p>
+        <a href="{% url 'import_part_compatibilities_csv' %}">
+            <button type="button">Μαζική εισαγωγή CSV</button>
+        </a>
+    </p>
+
+    <p>
+        <a href="{% url 'create_part_compatibility' %}">
+            Προσθήκη συμβατότητας
+        </a>
+    </p>
+
+    <table border="1" cellpadding="8">
+        <thead>
+            <tr>
+                <th>Ανταλλακτικό</th>
+                <th>Κωδικός</th>
+                <th>Μάρκα οχήματος</th>
+                <th>Μοντέλο οχήματος</th>
+            </tr>
+        </thead>
+
+        <tbody>
+            {% for compatibility in compatibilities %}
+                <tr>
+                    <td>{{ compatibility.part.description }}</td>
+                    <td>{{ compatibility.part.part_code }}</td>
+                    <td>{{ compatibility.make }}</td>
+                    <td>{{ compatibility.model }}</td>
+                </tr>
+            {% empty %}
+                <tr>
+                    <td colspan="4">
+                        Δεν υπάρχουν καταχωρισμένες συμβατότητες.
+                    </td>
+                </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+
+</body>
+</html>

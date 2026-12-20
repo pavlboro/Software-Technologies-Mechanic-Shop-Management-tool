@@ -1,50 +1,68 @@
+<nav style="padding: 10px 0; margin-bottom: 10px;">
 
-<nav>
     <a href="{% url 'home' %}">Αρχική</a> |
     <a href="{% url 'work_order_list' %}">Δελτία εργασίας</a>
 
     {% if user.role == "OWNER" or user.role == "RECEPTIONIST" %}
-        | <a href="{% url 'create_work_order' %}">Νέο δελτίο</a>
-        | <a href="{% url 'create_customer' %}">Νέος πελάτης</a>
-        | <a href="{% url 'create_vehicle' %}">Νέο όχημα</a>
+        |
+        <a href="{% url 'create_work_order' %}">Νέο δελτίο</a> |
+        <a href="{% url 'customer_list' %}">Πελάτες</a> |
+        <a href="{% url 'vehicle_list' %}">Οχήματα</a> |
+        <a href="{% url 'create_customer' %}">Νέος πελάτης</a> |
+        <a href="{% url 'create_vehicle' %}">Νέο όχημα</a> |
+        <a href="{% url 'appointment_list' %}">Ραντεβού</a> |
+        <a href="{% url 'email_notification_list' %}">Ιστορικό email</a>
     {% endif %}
 
     {% if user.role == "OWNER" %}
-        | <a href="{% url 'user_list' %}">Διαχείριση χρηστών</a>
-        | <a href="{% url 'service_template_list' %}">Πρότυπα Service</a>
-        | <a href="{% url 'workshop_settings' %}">Ρυθμίσεις συνεργείου</a>
+        |
+        <a href="{% url 'user_list' %}">Διαχείριση χρηστών</a> |
+        <a href="{% url 'service_template_list' %}">Πρότυπα Service</a> |
+        <a href="{% url 'workshop_settings' %}">Ρυθμίσεις συνεργείου</a>
     {% endif %}
+
 </nav>
 
 <hr>
 
-<div style="background-color: #eee; padding: 12px; margin-bottom: 15px;">
-    <strong>Συνδεδεμένος χρήστης:</strong>
-    {{ user.full_name }}
+<div style="padding: 12px; margin-bottom: 20px; background: #eeeeee; border-radius: 6px;">
 
-    |
+    {% if user.is_authenticated %}
 
-    <strong>Ρόλος:</strong>
-    {% if user.role == "OWNER" %}
-        Ιδιοκτήτης
-    {% elif user.role == "RECEPTIONIST" %}
-        Γραμματεία
-    {% elif user.role == "MECHANIC" %}
-        Μηχανικός
+        <strong>Συνδεδεμένος χρήστης:</strong>
+        {{ user.full_name }}
+
+        |
+
+        <strong>Ρόλος:</strong>
+
+        {% if user.role == "OWNER" %}
+            Ιδιοκτήτης
+        {% elif user.role == "RECEPTIONIST" %}
+            Γραμματεία
+        {% elif user.role == "MECHANIC" %}
+            Μηχανικός
+        {% else %}
+            {{ user.role }}
+        {% endif %}
+
+        |
+
+        <form method="post"
+              action="{% url 'user_logout' %}"
+              style="display: inline;">
+
+            {% csrf_token %}
+            <button type="submit">Αποσύνδεση</button>
+
+        </form>
+
     {% endif %}
 
-    |
-
-    <form method="POST" action="{% url 'user_logout' %}" style="display: inline;">
-        {% csrf_token %}
-        <button type="submit">Αποσύνδεση</button>
-    </form>
 </div>
 
 {% if messages %}
-    <div class="messages">
-        {% for message in messages %}
-            <p>{{ message }}</p>
-        {% endfor %}
-    </div>
+    {% for message in messages %}
+        <p>{{ message }}</p>
+    {% endfor %}
 {% endif %}

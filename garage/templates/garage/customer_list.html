@@ -1,0 +1,68 @@
+{% include "garage/navbar.html" %}
+
+<h1>Πελάτες</h1>
+
+<form method="get">
+    <label for="search">Αναζήτηση πελάτη:</label>
+    <input
+        type="text"
+        id="search"
+        name="search"
+        value="{{ search }}"
+        placeholder="Όνομα, ΑΦΜ, τηλέφωνο ή email"
+    >
+    <button type="submit">Αναζήτηση</button>
+
+    {% if search %}
+        <a href="{% url 'customer_list' %}">Καθαρισμός</a>
+    {% endif %}
+</form>
+
+<p>
+    <a href="{% url 'create_customer' %}">Νέος πελάτης</a>
+</p>
+
+<table border="1" cellpadding="8" cellspacing="0">
+    <thead>
+        <tr>
+            <th>Κωδικός</th>
+            <th>Ονοματεπώνυμο</th>
+            <th>ΑΦΜ</th>
+            <th>Τηλέφωνο</th>
+            <th>Email</th>
+            <th>Διεύθυνση</th>
+            <th>Ενέργειες</th>
+        </tr>
+    </thead>
+
+    <tbody>
+        {% for customer in customers %}
+            <tr>
+                <td>{{ customer.customer_id }}</td>
+                <td>{{ customer.full_name }}</td>
+                <td>{{ customer.tax_number }}</td>
+                <td>{{ customer.phone }}</td>
+                <td>{{ customer.email }}</td>
+                <td>{{ customer.address }}</td>
+
+                <td>
+                    <a href="{% url 'edit_customer' customer.customer_id %}">
+                        Επεξεργασία
+                    </a>
+
+                    |
+
+                    <a href="{% url 'vehicle_list' %}?customer_id={{ customer.customer_id }}">
+                        Προβολή οχημάτων
+                    </a>
+                </td>
+            </tr>
+        {% empty %}
+            <tr>
+                <td colspan="7">
+                    Δεν βρέθηκαν πελάτες.
+                </td>
+            </tr>
+        {% endfor %}
+    </tbody>
+</table>

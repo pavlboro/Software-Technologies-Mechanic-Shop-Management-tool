@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="el">
+<head>
+    <meta charset="UTF-8">
+    <title>Εισαγωγή συμβατοτήτων ανταλλακτικών</title>
+</head>
+<body>
+
+    {% include "garage/navbar.html" %}
+
+    <h1>Μαζική εισαγωγή συμβατοτήτων ανταλλακτικών</h1>
+
+    <p>Το CSV πρέπει να περιέχει τις στήλες:</p>
+
+    <pre>part_code,make,model
+FIL-0001,Toyota,Corolla
+FIL-0001,Toyota,Yaris
+BRK-0001,BMW,320i</pre>
+
+    <form method="post" enctype="multipart/form-data">
+        {% csrf_token %}
+        {{ form.as_p }}
+
+        <button type="submit">Εισαγωγή CSV</button>
+    </form>
+
+    <p>
+        <a href="{% url 'part_compatibility_list' %}">
+            Επιστροφή στις συμβατότητες
+        </a>
+    </p>
+
+</body>
+</html>

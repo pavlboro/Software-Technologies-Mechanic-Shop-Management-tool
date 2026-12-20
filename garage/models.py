@@ -1,6 +1,7 @@
-﻿from django.db import models
+﻿from django.db import models,transaction
 from django.contrib.auth.models import (AbstractBaseUser,BaseUserManager,)
 from django.utils import timezone
+
 
 class AppUsersManager(BaseUserManager):
 
@@ -347,6 +348,39 @@ class WorkOrderTasks(models.Model):
         return self.task_description
 
 
+class WorkOrderMechanics(models.Model):
+    work_order_mechanic_id = models.BigAutoField(
+        primary_key=True
+    )
+
+    work_order = models.ForeignKey(
+        "WorkOrders",
+        on_delete=models.DO_NOTHING,
+        db_column="work_order_id",
+        related_name="mechanic_participations",
+    )
+
+    mechanic = models.ForeignKey(
+        AppUsers,
+        on_delete=models.DO_NOTHING,
+        db_column="mechanic_id",
+        related_name="work_order_participations",
+    )
+
+    joined_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        managed = False
+        db_table = "work_order_mechanics"
+        unique_together = (("work_order", "mechanic"),)
+
+    def __str__(self):
+        return (
+            f"{self.mechanic.full_name} - "
+            f"Δελτίο #{self.work_order.work_order_id}"
+        )
+
+
 class WorkOrderNotes(models.Model):
     note_id = models.BigAutoField(primary_key=True)
     work_order = models.ForeignKey('WorkOrders', models.DB_CASCADE)
@@ -505,3 +539,22 @@ class WorkshopSettings(models.Model):
     class Meta:
         managed = False
         db_table = 'workshop_settings'
+
+class DocumentSequences(models.Model):
+    document_sequence_id = models.BigAutoField(primary_key=True)
+    document_kind = models.CharField(max_length=30)
+    document_year = models.IntegerField()
+    last_number = models.IntegerField(default=0)
+
+    class Meta:
+        managed = False
+        db_table = "document_sequences"
+        unique_together = (
+            ("document_kind", "document_year"),
+        )
+
+    def __str__(self):
+        return (
+            f"{self.document_kind} - "
+            f"{self.document_year}: {self.last_number}"
+        )

@@ -1,7 +1,8 @@
 
 from django import forms
 from .models import (WorkOrders,Customers,Vehicles,WorkOrderTasks,Parts,WorkOrderParts,AppUsers,
-    LaborEntries,ServiceTemplates,ServiceTemplateTasks,ServiceTemplateParts,WorkshopSettings,)
+    LaborEntries,ServiceTemplates,ServiceTemplateTasks,ServiceTemplateParts,WorkshopSettings,Appointments,
+    EmailNotifications,PartCompatibility)
 from django.utils import timezone
 
 
@@ -245,6 +246,7 @@ class CustomerForm(forms.ModelForm):
         max_length=9,
         min_length=9,
     )
+
     email = forms.EmailField(
         label="Email",
         required=True,
@@ -259,6 +261,7 @@ class CustomerForm(forms.ModelForm):
             "email",
             "address",
         ]
+
         labels = {
             "full_name": "Ονοματεπώνυμο",
             "phone": "Τηλέφωνο",
@@ -268,8 +271,17 @@ class CustomerForm(forms.ModelForm):
     def clean_email(self):
         email = self.cleaned_data["email"].strip().lower()
 
-        if Customers.objects.filter(email__iexact=email).exists():
-            raise forms.ValidationError("υπάρχει ήδη πελάτης με αυτό το email.")
+        query = Customers.objects.filter(
+            email__iexact=email
+        )
+
+        if self.instance.pk:
+            query = query.exclude(pk=self.instance.pk)
+
+        if query.exists():
+            raise forms.ValidationError(
+                "Υπάρχει ήδη πελάτης με αυτό το email."
+            )
 
         return email
 
@@ -277,22 +289,40 @@ class CustomerForm(forms.ModelForm):
         tax_number = self.cleaned_data["tax_number"].strip()
 
         if not tax_number.isdigit():
-            raise forms.ValidationError("Το ΑΦΜ πρέπει να περιέχει μόνο αριθμούς.")
+            raise forms.ValidationError(
+                "Το ΑΦΜ πρέπει να περιέχει μόνο αριθμούς."
+            )
 
         if len(tax_number) != 9:
-            raise forms.ValidationError("Το ΑΦM πρέπει να αποτελείται από 9 ψηφία.")
+            raise forms.ValidationError(
+                "Το ΑΦΜ πρέπει να αποτελείται από 9 ψηφία."
+            )
 
-        if Customers.objects.filter(tax_number=tax_number).exists():
-            raise forms.ValidationError("Υπάρχει ήδη πελάτης με αυτόν τον ΑΦM.")
+        query = Customers.objects.filter(
+            tax_number=tax_number
+        )
+
+        if self.instance.pk:
+            query = query.exclude(pk=self.instance.pk)
+
+        if query.exists():
+            raise forms.ValidationError(
+                "Υπάρχει ήδη πελάτης με αυτό το ΑΦΜ."
+            )
 
         return tax_number
 
     def clean_phone(self):
         phone = self.cleaned_data["phone"].strip()
 
-        digits = "".join(char for char in phone if char.isdigit())
+        digits = "".join(
+            char for char in phone if char.isdigit()
+        )
+
         if len(digits) < 10:
-            raise forms.ValidationError("Το κινητό πρέπει να έχει τουλάχιστον 10 ψηφία.")
+            raise forms.ValidationError(
+                "Το κινητό πρέπει να έχει τουλάχιστον 10 ψηφία."
+            )
 
         return phone
 
@@ -331,6 +361,7 @@ class VehicleForm(forms.ModelForm):
             "engine_cc",
             "engine_number",
         ]
+
         labels = {
             "customer": "Πελάτης",
             "registration_no": "Αριθμός κυκλοφορίας",
@@ -343,10 +374,19 @@ class VehicleForm(forms.ModelForm):
             "engine_number": "Αριθμός κινητήρα",
         }
 
+        widgets = {
+            "first_registration_date": forms.DateInput(
+                attrs={"type": "date"}
+            ),
+        }
+
     def clean_registration_no(self):
         registration_no = self.cleaned_data["registration_no"].strip().upper()
 
-        query = Vehicles.objects.filter(registration_no__iexact=registration_no)
+        query = Vehicles.objects.filter(
+            registration_no__iexact=registration_no
+        )
+
         if self.instance.pk:
             query = query.exclude(pk=self.instance.pk)
 
@@ -366,6 +406,7 @@ class VehicleForm(forms.ModelForm):
             )
 
         query = Vehicles.objects.filter(vin__iexact=vin)
+
         if self.instance.pk:
             query = query.exclude(pk=self.instance.pk)
 
@@ -390,7 +431,9 @@ class VehicleForm(forms.ModelForm):
         engine_cc = self.cleaned_data["engine_cc"]
 
         if engine_cc is not None and engine_cc < 0:
-            raise forms.ValidationError("Ο κυβισμός δεν μπορεί να είναι αρνητικός.")
+            raise forms.ValidationError(
+                "Ο κυβισμός δεν μπορεί να είναι αρνητικός."
+            )
 
         return engine_cc
 
@@ -444,9 +487,7 @@ class WorkOrderTaskForm(forms.ModelForm):
 
 class WorkOrderPartForm(forms.ModelForm):
     part = forms.ModelChoiceField(
-        queryset=Parts.objects.filter(
-            is_active=True
-        ).order_by("description"),
+        queryset=Parts.objects.none(),
         label="Ανταλλακτικό",
         empty_label="Επίλεξε ανταλλακτικό",
     )
@@ -475,6 +516,20 @@ class WorkOrderPartForm(forms.ModelForm):
         self.fields["work_order_task"].empty_label = "Επίλεξε εργασία"
 
         if work_order is not None:
+            # Εμφάνιση μόνο ενεργών ανταλλακτικών
+            # που είναι συμβατά με το συγκεκριμένο όχημα.
+            compatible_part_ids = PartCompatibility.objects.filter(
+                make__iexact=work_order.vehicle.make.strip(),
+                model__iexact=work_order.vehicle.model.strip(),
+            ).values_list("part_id", flat=True)
+
+            self.fields["part"].queryset = (
+                Parts.objects.filter(
+                    is_active=True,
+                    part_id__in=compatible_part_ids,
+                ).order_by("description")
+            )
+
             tasks = WorkOrderTasks.objects.filter(
                 work_order=work_order
             )
@@ -483,7 +538,9 @@ class WorkOrderPartForm(forms.ModelForm):
                 tasks = tasks.filter(mechanic=user)
 
             self.fields["work_order_task"].queryset = tasks
+
         else:
+            self.fields["part"].queryset = Parts.objects.none()
             self.fields["work_order_task"].queryset = (
                 WorkOrderTasks.objects.none()
             )
@@ -526,7 +583,6 @@ class WorkOrderPartForm(forms.ModelForm):
             )
 
         return cleaned_data
-
 
 class PartsImportForm(forms.Form):
     file = forms.FileField(
@@ -620,53 +676,48 @@ class LaborEntryForm(forms.ModelForm):
 
 class WorkOrderCompletionForm(forms.ModelForm):
 
+    document_kind = forms.ChoiceField(
+        choices=[
+            ("", "Επιλέξτε τύπο παραστατικού"),
+            ("RECEIPT", "Απόδειξη Παροχής Υπηρεσιών"),
+            ("INVOICE", "Τιμολόγιο Παροχής Υπηρεσιών"),
+            ("CREDIT_NOTE", "Πιστωτικό Τιμολόγιο"),
+            ("OTHER", "Άλλο"),
+        ],
+        label="Τύπος παραστατικού",
+        required=True,
+    )
+
     class Meta:
         model = WorkOrders
         fields = [
             "exit_date",
             "document_kind",
-            "document_number",
         ]
 
         labels = {
             "exit_date": "Ημερομηνία και ώρα εξόδου",
-            "document_kind": "Τύπος παραστατικού",
-            "document_number": "Αριθμός παραστατικού",
         }
 
         widgets = {
             "exit_date": forms.DateTimeInput(
                 attrs={"type": "datetime-local"}
             ),
-            "document_number": forms.TextInput(
-                attrs={"maxlength": "20"}
-            ),
         }
 
-    def clean_document_number(self):
-        number = self.cleaned_data["document_number"].strip()
-
-        if not number:
-            raise forms.ValidationError(
-                "Ο αριθμός παραστατικού είναι υποχρεωτικός."
-            )
-
-        if len(number) > 20:
-            raise forms.ValidationError(
-                "Ο αριθμός παραστατικού δεν μπορεί να ξεπερνά τους 20 χαρακτήρες."
-            )
-
-        return number
-
     def clean_exit_date(self):
-        exit_date = self.cleaned_data["exit_date"]
+        exit_date = self.cleaned_data.get("exit_date")
 
-        if exit_date and self.instance.entry_date:
-            if exit_date < self.instance.entry_date:
-                raise forms.ValidationError(
-                    "Η ημερομηνία εξόδου δεν μπορεί να προηγείται "
-                    "της ημερομηνίας εισόδου."
-                )
+        if not exit_date:
+            raise forms.ValidationError(
+                "Η ημερομηνία εξόδου είναι υποχρεωτική."
+            )
+
+        if self.instance.entry_date and exit_date < self.instance.entry_date:
+            raise forms.ValidationError(
+                "Η ημερομηνία εξόδου δεν μπορεί να προηγείται "
+                "της ημερομηνίας εισόδου."
+            )
 
         return exit_date
 
@@ -832,3 +883,208 @@ class WorkshopSettingsForm(forms.ModelForm):
             )
 
         return value
+
+
+from .models import Appointments
+
+
+class AppointmentForm(forms.ModelForm):
+
+    class Meta:
+        model = Appointments
+        fields = [
+            "vehicle",
+            "scheduled_at",
+            "expected_end",
+            "description",
+            "reminder_at",
+        ]
+
+        labels = {
+            "vehicle": "Όχημα",
+            "scheduled_at": "Ημερομηνία και ώρα ραντεβού",
+            "expected_end": "Αναμενόμενη ολοκλήρωση",
+            "description": "Περιγραφή",
+            "reminder_at": "Ημερομηνία και ώρα υπενθύμισης",
+        }
+
+        widgets = {
+            "scheduled_at": forms.DateTimeInput(
+                attrs={"type": "datetime-local", "step": "60"}
+            ),
+            "expected_end": forms.DateTimeInput(
+                attrs={"type": "datetime-local", "step": "60"}
+            ),
+            "reminder_at": forms.DateTimeInput(
+                attrs={"type": "datetime-local", "step": "60"}
+            ),
+            "description": forms.Textarea(
+                attrs={"rows": 3}
+            ),
+        }
+
+    def clean(self):
+        cleaned_data = super().clean()
+
+        scheduled_at = cleaned_data.get("scheduled_at")
+        expected_end = cleaned_data.get("expected_end")
+
+        if (
+            scheduled_at
+            and expected_end
+            and expected_end <= scheduled_at
+        ):
+            self.add_error(
+                "expected_end",
+                "Η αναμενόμενη ολοκλήρωση πρέπει να είναι "
+                "μεταγενέστερη από το ραντεβού."
+            )
+
+        return cleaned_data
+
+
+
+class EmailNotificationForm(forms.ModelForm):
+
+    class Meta:
+        model = EmailNotifications
+        fields = [
+            "customer",
+            "work_order",
+            "appointment",
+            "recipient_email",
+            "subject",
+            "body",
+        ]
+
+        labels = {
+            "customer": "Πελάτης",
+            "work_order": "Σχετικό δελτίο εργασίας",
+            "appointment": "Σχετικό ραντεβού",
+            "recipient_email": "Email παραλήπτη",
+            "subject": "Θέμα",
+            "body": "Μήνυμα",
+        }
+
+        widgets = {
+            "body": forms.Textarea(attrs={"rows": 5}),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+
+        self.fields["work_order"].required = False
+        self.fields["appointment"].required = False
+
+        self.fields["work_order"].queryset = (
+            WorkOrders.objects
+            .select_related("vehicle")
+            .order_by("-work_order_id")
+        )
+
+        self.fields["appointment"].queryset = (
+            Appointments.objects
+            .select_related("vehicle")
+            .order_by("-scheduled_at")
+        )
+
+        self.fields["work_order"].label_from_instance = (
+            lambda obj: (
+                f"Δελτίο #{obj.work_order_id} - "
+                f"{obj.vehicle.registration_no}"
+            )
+        )
+
+        self.fields["appointment"].label_from_instance = (
+            lambda obj: (
+                f"Ραντεβού #{obj.appointment_id} - "
+                f"{obj.vehicle.registration_no} - "
+                f"{obj.scheduled_at:%d/%m/%Y %H:%M}"
+            )
+        )
+
+    def clean(self):
+        cleaned_data = super().clean()
+
+        customer = cleaned_data.get("customer")
+        work_order = cleaned_data.get("work_order")
+        appointment = cleaned_data.get("appointment")
+
+        if customer and work_order:
+            if work_order.vehicle.customer_id != customer.customer_id:
+                self.add_error(
+                    "work_order",
+                    "Το δελτίο εργασίας δεν ανήκει στον επιλεγμένο πελάτη."
+                )
+
+        if customer and appointment:
+            if appointment.vehicle.customer_id != customer.customer_id:
+                self.add_error(
+                    "appointment",
+                    "Το ραντεβού δεν ανήκει στον επιλεγμένο πελάτη."
+                )
+
+        return cleaned_data
+
+
+class PartCompatibilityForm(forms.ModelForm):
+
+    class Meta:
+        model = PartCompatibility
+        fields = ["part", "make", "model"]
+
+        labels = {
+            "part": "Ανταλλακτικό",
+            "make": "Μάρκα οχήματος",
+            "model": "Μοντέλο οχήματος",
+        }
+
+        widgets = {
+            "make": forms.TextInput(
+                attrs={"placeholder": "π.χ. Toyota"}
+            ),
+            "model": forms.TextInput(
+                attrs={"placeholder": "π.χ. Corolla"}
+            ),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+
+        self.fields["part"].queryset = (
+            Parts.objects.filter(is_active=True)
+            .order_by("description")
+        )
+
+    def clean(self):
+        cleaned_data = super().clean()
+
+        part = cleaned_data.get("part")
+        make = cleaned_data.get("make")
+        model = cleaned_data.get("model")
+
+        if make:
+            cleaned_data["make"] = make.strip()
+
+        if model:
+            cleaned_data["model"] = model.strip()
+
+        make = cleaned_data.get("make")
+        model = cleaned_data.get("model")
+
+        if part and make and model:
+            existing = PartCompatibility.objects.filter(
+                part=part,
+                make__iexact=make,
+                model__iexact=model,
+            )
+
+            if self.instance and self.instance.pk:
+                existing = existing.exclude(pk=self.instance.pk)
+
+            if existing.exists():
+                raise forms.ValidationError(
+                    "Η συγκεκριμένη συμβατότητα υπάρχει ήδη."
+                )
+
+        return cleaned_data
